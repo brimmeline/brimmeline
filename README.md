@@ -6,7 +6,14 @@ sequences, compact session history, optional before-and-after reaction time, and
 Braille Chladni plate. It runs offline with zero third-party runtime dependencies and
 exchanges v2 session backups with the web app.
 
-## Try a release build
+## Install with Homebrew (macOS & Linux)
+
+```sh
+brew install brimmeline/tap/brimmeline
+brimmeline
+```
+
+## Or run a release ZIP directly
 
 Download `brimmeline-cli-v0.1.0.zip` from GitHub Releases, unzip it, and run with **Node.js 24+**:
 
