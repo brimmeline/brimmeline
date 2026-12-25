@@ -1,0 +1,201 @@
+import { createDrillSeed, drawDrillRandom } from './drillRandom';
+import { percentile } from './probe';
+import type { DrillSummary, Rng } from './types';
+
+export const BABBLE_CATEGORY_PROMPTS = [
+  'Things in a kitchen', 'Objects on a desk', 'Things in a hardware store', 'Items in a suitcase',
+  'Things with buttons', 'Things you can fold', 'Things in a shoe shop', 'Things made of wood',
+  'Things on a playground', 'Things in a grocery cart', 'Things in a garage', 'Things you can pour',
+  'Things you find in a kitchen drawer', 'Things made of glass', 'Things that spin', 'Things with hinges',
+  'Things that float in a bathtub', 'Things you can tie in a knot', 'Things with zippers', 'Things sold in rolls',
+  'Things that cast a patterned shadow', 'Things you can stack', 'Things you can peel', 'Things with handles',
+  'Things at a train platform', 'Things sold in pairs', 'Things that bounce', 'Things that leave tracks',
+  'Things you can clip together', 'Things with bristles', 'Things that ring', 'Things in a sewing kit',
+  'Things with springs', 'Things that melt in the sun', 'Things with wheels', 'Things you can stamp',
+  'Things in a first-aid kit', 'Things that arrive in envelopes', 'Things you can refill', 'Things made of cork',
+] as const;
+
+export const BABBLE_ANGLE_PROMPTS = [
+  'Ways a project stalls', 'Verbs for fixing a messy system', 'Opening lines for a tough email',
+  'Ways to simplify a meeting', 'Questions to ask before deciding', 'Ways to use a spare ten minutes',
+  'Ways to welcome a new teammate', 'Ways to make an instruction clearer', 'Ways to test a rough idea',
+  'Ways to start a stalled conversation', 'Ways to reuse an empty room', 'Ways to lighten a busy afternoon',
+  "Questions about what you're doing next", "Ways to open an email you've put off",
+  "Questions that would shorten today's meeting", 'Things you can simplify in five minutes',
+  'First sentences for a hard note', 'Details a handoff could spell out', 'Signs a deadline needs revisiting',
+  'Ways to make a vague request concrete', 'Things you could decide with one more fact',
+  'Questions that expose an assumption', 'Ways to ask for a clearer example', 'Tasks you could finish in one sitting',
+  'Ways to show progress before a draft is ready', 'Details worth capturing while they are fresh',
+  'Questions to ask when two priorities collide', 'Ways to decline a request kindly',
+  'Things you could take off an agenda', 'Ways to name a recurring problem', 'Questions for a five-minute debrief',
+  'Ways to make feedback easier to act on', 'Things a new reader might misinterpret',
+  'Ways to make a next step easier to start', 'Decisions a teammate could make without you',
+  'Ways to check whether a change helped', 'Questions that clarify who owns the next step',
+  'Ways to show what changed in a revision', 'Things to check before forwarding a draft',
+  'Ways to make a quiet contribution visible',
+] as const;
+
+const ASSOCIATIONS = [
+  'dog cat puppy kitten', 'hot cold warm cool', 'sun moon stars', 'table chair desk',
+  'salt pepper', 'day night morning evening', 'bread butter toast', 'rain snow sleet hail',
+  'pen paper pencil', 'lock key', 'shoe sock boot', 'cup coffee mug tea',
+  'tree leaf branch', 'car road highway', 'fork knife spoon', 'door window',
+  'black white', 'up down', 'left right', 'in out', 'wet dry', 'phone charger',
+  'book page chapter', 'bed pillow blanket', 'fish water ocean', 'coat jacket',
+  'shirt pants', 'tooth toothbrush toothpaste', 'hand finger thumb', 'foot toe',
+  'fire smoke ash', 'milk cheese yogurt', 'egg chicken', 'flower vase',
+  'clock watch time', 'train track', 'bike wheel', 'hammer nail',
+  'beach sand', 'soap towel', 'needle thread', 'apple pear',
+].map((group) => new Set(group.split(' ')));
+
+export interface BabbleEntry {
+  text: string;
+  normalized: string;
+  round: number;
+  atMs: number;
+  linked: boolean;
+}
+
+/** How long a half-typed word may still be filed to the round that just ended. */
+export const BABBLE_GRACE_MS = 2_000;
+
+export interface BabbleBurstState {
+  /** `grace` holds an ended round open for a draft; `beat` is the frozen gap before the next round. */
+  phase: 'idle' | 'live' | 'grace' | 'beat' | 'done';
+  roundMs: number;
+  /** The current round, or the one that just ended during grace and beat. */
+  round: number;
+  roundStartedAtMs: number;
+  /** Active round time only: grace and beats never count. */
+  elapsedMs: number;
+  prompts: readonly string[];
+  entries: readonly BabbleEntry[];
+  /** The draft still in the box when the last round's grace ran out. */
+  unfinished: string;
+}
+
+const SEEN_KEY = 'brimmeline.wordFloodSeen.v1';
+const MAX_SEEN = 25;
+const POOLS = [BABBLE_CATEGORY_PROMPTS, BABBLE_ANGLE_PROMPTS] as const;
+const EMPTY_HISTORY: number[][] = [[], []];
+let seenInMemory = EMPTY_HISTORY;
+
+function readSeenPrompts(): number[][] {
+  try {
+    const stored: unknown = JSON.parse(globalThis.localStorage.getItem(SEEN_KEY) ?? 'null');
+    if (!Array.isArray(stored)) return seenInMemory;
+    return POOLS.map((pool, i) => {
+      const indices: unknown = stored[i];
+      return Array.isArray(indices) ? indices.filter((index): index is number =>
+        Number.isInteger(index) && index >= 0 && index < pool.length).slice(-MAX_SEEN) : [];
+    });
+  } catch {
+    return seenInMemory;
+  }
+}
+
+function promptIndex(pool: readonly string[], draw: number, seen: readonly number[] = []): number {
+  const available = pool.map((_, index) => index).filter((index) => !seen.includes(index));
+  return available[Math.floor(draw * available.length)];
+}
+
+export function wordFloodOpenerForSeed(seed: number): string {
+  return BABBLE_CATEGORY_PROMPTS[promptIndex(BABBLE_CATEGORY_PROMPTS, drawDrillRandom(seed).draw)];
+}
+
+export function createBabbleBurstState(sample = false, seed?: number | Rng): BabbleBurstState {
+  const category = drawDrillRandom(typeof seed === 'number' ? seed : createDrillSeed(seed));
+  const angle = drawDrillRandom(category.seed);
+  const seen = seed === undefined ? readSeenPrompts() : EMPTY_HISTORY;
+  const indices = POOLS.map((pool, i) => promptIndex(pool, i === 0 ? category.draw : angle.draw, seen[i]));
+  if (seed === undefined) {
+    seenInMemory = seen.map((history, i) => [...history, indices[i]].slice(-MAX_SEEN));
+    try {
+      globalThis.localStorage.setItem(SEEN_KEY, JSON.stringify(seenInMemory));
+    } catch {
+      // Storage can be unavailable. Keep the history for this page.
+    }
+  }
+  return {
+    phase: 'idle', roundStartedAtMs: 0, elapsedMs: 0, roundMs: sample ? 12_000 : 30_000, round: 0,
+    prompts: [
+      BABBLE_CATEGORY_PROMPTS[indices[0]],
+      'Jump to a word with no obvious link',
+      BABBLE_ANGLE_PROMPTS[indices[1]],
+    ],
+    entries: [], unfinished: '',
+  };
+}
+
+export function startBabbleBurst(state: BabbleBurstState, now: number): BabbleBurstState {
+  return state.phase === 'idle' ? { ...state, phase: 'live', roundStartedAtMs: now } : state;
+}
+
+const tidy = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+const endRound = (state: BabbleBurstState, unfinished = ''): BabbleBurstState =>
+  ({ ...state, phase: state.round < 2 ? 'beat' : 'done', unfinished });
+
+/** Pass the text still in the box, so a round never ends on top of a half-typed word. */
+export function tickBabbleBurst(state: BabbleBurstState, now: number, draft = ''): BabbleBurstState {
+  if (state.phase !== 'live' && state.phase !== 'grace') return state;
+  const roundElapsedMs = now - state.roundStartedAtMs;
+  const elapsedMs = Math.max(state.elapsedMs, state.round * state.roundMs + Math.min(state.roundMs, roundElapsedMs));
+  if (roundElapsedMs < state.roundMs) return { ...state, elapsedMs };
+  const text = tidy(draft);
+  return text && roundElapsedMs < state.roundMs + BABBLE_GRACE_MS
+    ? { ...state, elapsedMs, phase: 'grace' }
+    : endRound({ ...state, elapsedMs }, text);
+}
+
+/** Leave the beat: the next round's clock starts now. */
+export function startNextBabbleRound(state: BabbleBurstState, now: number): BabbleBurstState {
+  return state.phase === 'beat'
+    ? { ...state, phase: 'live', round: state.round + 1, roundStartedAtMs: now, unfinished: '' } : state;
+}
+
+export function submitBabbleEntry(state: BabbleBurstState, text: string, now: number): BabbleBurstState {
+  const entry = tidy(text);
+  if (!entry) return tickBabbleBurst(state, now);
+  const next = tickBabbleBurst(startBabbleBurst(state, now), now, entry);
+  if (next.phase !== 'live' && next.phase !== 'grace') return next;
+  const normalized = entry.normalize('NFKC').toLowerCase();
+  const previous = next.entries.at(-1);
+  const linked = next.round === 1 && previous?.round === 1
+    && (normalized === previous.normalized || ASSOCIATIONS.some((group) => group.has(normalized) && group.has(previous.normalized)));
+  const filed = {
+    ...next,
+    entries: [...next.entries, { text: entry, normalized, round: next.round, atMs: next.elapsedMs, linked }],
+  };
+  return next.phase === 'grace' ? endRound(filed) : filed;
+}
+
+/** Round 3 as copyable lines, with a cut-off last line kept and marked. */
+export function babbleRoundThreeText(state: BabbleBurstState): string {
+  const lines = state.entries.filter(({ round }) => round === 2).map(({ text }) => text);
+  if (state.phase === 'done' && state.unfinished) lines.push(`${state.unfinished} (unfinished)`);
+  return lines.join('\n');
+}
+
+export function babbleRoundCadence(state: BabbleBurstState, round: number): number {
+  const count = state.entries.filter((entry) => entry.round === round).length;
+  const elapsed = Math.min(state.roundMs, state.elapsedMs - round * state.roundMs);
+  return elapsed >= 10_000 ? Math.round(count * 60_000 / elapsed) : 0;
+}
+
+export function summarizeBabbleBurst(state: BabbleBurstState) {
+  const [r1Count, r2Count, r3Count] = [0, 1, 2].map((round) => state.entries.filter((entry) => entry.round === round).length);
+  const totalCount = state.entries.length;
+  const uniqueCount = new Set(state.entries.map((entry) => entry.normalized)).size;
+  const entriesPerMin = state.elapsedMs > 0 ? Math.round(totalCount * 600_000 / Math.max(1000, state.elapsedMs)) / 10 : 0;
+  const gaps = state.entries.slice(1).flatMap((entry, index) => {
+    const previous = state.entries[index];
+    return previous.round === entry.round ? [entry.atMs - previous.atMs] : [];
+  }).sort((a, b) => a - b);
+  const medianGapMs = gaps.length ? Math.round(percentile(gaps, 0.5)) : 0;
+  return {
+    drillId: 'babble-burst', durationSec: Math.round(state.elapsedMs / 1000), earlyExit: state.phase !== 'done',
+    metricLabel: `${totalCount} ${totalCount === 1 ? 'entry' : 'entries'} · ${uniqueCount} unique`,
+    metrics: { uniqueCount, totalCount, r1Count, r2Count, r3Count, entriesPerMin, medianGapMs },
+  } satisfies DrillSummary;
+}

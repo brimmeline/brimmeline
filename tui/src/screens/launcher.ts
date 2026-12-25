@@ -1,0 +1,203 @@
+import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
+import type { App, Screen } from '../app.ts';
+import { ACTIVE_DRILL_IDS, DRILLS, isActiveDrillId, ROUTINES, type StateShifterDrillId } from '../core.ts';
+import type { Key } from '../input.ts';
+import { clock, type Hint, hintRows, hints, keycap, section, SHORT_NAMES, wordmark } from '../ui.ts';
+
+type Tab = 'exercises' | 'routines';
+const NAV: Hint[] = [['←→', 'tabs'], ['↑↓', 'select'], ['Enter', 'start'], ['?', 'keys']];
+const PLATE_KEYS: Hint[] = [['K', 'kick'], ['[ ]', 'mode'], ['S', 'scatter'], ['Z', 'plate only']];
+const KEYS: Hint[] = [
+  ['1–8', 'exercise'], ['1–6', 'routine tab'], ['Enter / Space', 'start selection'],
+  ['A', 'add to sequence'], ['⌫', 'remove last'], ['R', 'run sequence'],
+  ['B', 'before/after reaction time'], ['H', 'history'], ...PLATE_KEYS, ['T', 'theme'], ['Q / Esc', 'quit'],
+];
+
+export class LauncherScreen implements Screen {
+  private readonly app: App;
+  private tab: Tab = 'exercises';
+  private exerciseIndex: number;
+  private routineIndex: number;
+  private readonly sequence: StateShifterDrillId[];
+  private showKeys = false;
+  private notice: { text: string; until: number } | null = null;
+
+  constructor(app: App) {
+    this.app = app;
+    this.sequence = (app.prefs.lastCustomDrills ?? []).filter(isActiveDrillId);
+    const lastExercise = app.prefs.lastExerciseId;
+    this.exerciseIndex = ACTIVE_DRILL_IDS.indexOf(isActiveDrillId(lastExercise) ? lastExercise : 'babble-burst');
+    this.routineIndex = Math.max(0, ROUTINES.findIndex(({ id }) => id === app.prefs.lastRoutineId));
+  }
+
+  nextFrame(now: number): number | null {
+    return this.notice ? Math.max(0, this.notice.until - now) : null;
+  }
+
+  private flash(text: string, now: number): void {
+    this.notice = { text, until: now + 2_200 };
+  }
+
+  private get selected(): number {
+    return this.tab === 'routines' ? this.routineIndex : this.exerciseIndex;
+  }
+
+  private set selected(index: number) {
+    const size = this.tab === 'routines' ? ROUTINES.length : ACTIVE_DRILL_IDS.length;
+    const next = Math.max(0, Math.min(size - 1, index));
+    if (this.tab === 'routines') this.routineIndex = next;
+    else this.exerciseIndex = next;
+  }
+
+  key(k: Key, now: number): void {
+    const app = this.app;
+    const ch = k.name === 'char' && !k.ctrl && !k.alt ? k.ch.toLowerCase() : '';
+    if (ch === '?') {
+      this.showKeys = !this.showKeys;
+      return;
+    }
+    if (this.showKeys) {
+      if (k.name === 'escape') this.showKeys = false;
+      return;
+    }
+    if (k.name === 'left' || k.name === 'right') this.tab = this.tab === 'exercises' ? 'routines' : 'exercises';
+    else if (k.name === 'up' || k.name === 'backtab') this.selected--;
+    else if (k.name === 'down' || k.name === 'tab') this.selected++;
+    else if (k.name === 'home') this.selected = 0;
+    else if (k.name === 'end') this.selected = Infinity;
+    else if (k.name === 'enter' || ch === ' ') this.startSelection();
+    else if (k.name === 'backspace' || k.name === 'delete') {
+      const removed = this.sequence.pop();
+      if (removed) {
+        app.savePrefs({ lastCustomDrills: [...this.sequence] });
+        this.flash(`Removed ${DRILLS[removed].name}`, now);
+      }
+    } else if (k.name === 'escape' || ch === 'q') app.quit();
+    else if (/^[1-8]$/u.test(ch)) {
+      const index = Number(ch) - 1;
+      if (this.tab === 'routines' && index >= ROUTINES.length) return;
+      this.selected = index;
+      this.startSelection();
+    } else switch (ch) {
+      case 'k': app.plate.kick(); break;
+      case 'a': case '+': case '=': {
+        if (this.tab === 'routines') {
+          this.tab = 'exercises';
+          break;
+        }
+        if (this.sequence.length >= 12) {
+          this.flash('Sequences hold up to 12 exercises', now);
+          break;
+        }
+        const id = ACTIVE_DRILL_IDS[this.exerciseIndex];
+        this.sequence.push(id);
+        app.savePrefs({ lastCustomDrills: [...this.sequence] });
+        this.flash(`Added ${DRILLS[id].name}`, now);
+        break;
+      }
+      case 'r':
+        if (this.sequence.length) app.startRun([...this.sequence]);
+        break;
+      case 'b':
+        app.savePrefs({ measureBeforeAfter: !app.prefs.measureBeforeAfter });
+        this.flash(app.prefs.measureBeforeAfter ? 'Before/after reaction time on' : 'Before/after reaction time off', now);
+        break;
+      case 'h': app.openHistory(); break;
+      case 'z': app.openZen(); break;
+      case '[': app.plate.cycle(-1); break;
+      case ']': app.plate.cycle(1); break;
+      case 's': app.plate.scatter(); break;
+      default:
+    }
+  }
+
+  private startSelection(): void {
+    if (this.tab === 'routines') this.app.startRun(ROUTINES[this.routineIndex].id);
+    else this.app.startRun([ACTIVE_DRILL_IDS[this.exerciseIndex]]);
+  }
+
+  render(c: Canvas, now: number): void {
+    const app = this.app;
+    const p = app.palette;
+    if (this.notice && now >= this.notice.until) this.notice = null;
+
+    const wide = c.width >= 100 && c.height >= 24;
+    const leftW = wide ? Math.min(56, Math.floor(c.width * 0.48)) : c.width - 4;
+    const x = 2;
+    wordmark(c, x, 1, p);
+    c.text(x + 21, 1, `v${app.version}`, { fg: p.dim });
+    c.text(x, 2, truncate('A short warm-up for words, numbers and attention.', leftW), { fg: p.muted });
+    if (!wide && !this.showKeys) hints(c, { x: x + leftW - 11, y: 1, w: 11, h: 1 }, [['Z', 'plate']], p);
+
+    if (this.showKeys) {
+      section(c, x, 4, leftW, 'Launcher keys', p);
+      const used = hints(c, { x, y: 6, w: leftW, h: c.height - 9 }, KEYS, p);
+      c.text(x, 7 + used, '? / Esc to close', { fg: p.muted });
+    } else {
+      const historyX = x + leftW - textWidth(' H  History') - (wide ? 0 : 13);
+      c.text(keycap(c, historyX, 1, 'H', p) + 1, 1, 'History', { fg: p.body });
+      keycap(c, x, 4, 'Exercises', p, this.tab === 'exercises');
+      keycap(c, x + 13, 4, 'Routines', p, this.tab === 'routines');
+      const measure = app.prefs.measureBeforeAfter;
+      const measureLabel = measure ? 'Reaction time on' : 'Reaction time off';
+      const measureX = x + leftW - 4 - textWidth(measureLabel);
+      c.text(keycap(c, measureX, 4, 'B', p, measure) + 1, 4, measureLabel, { fg: measure ? p.accent : p.muted });
+      const used = hints(c, { x, y: 5, w: leftW, h: hintRows(leftW, NAV) }, NAV, p);
+      let y = 6 + used;
+      const size = this.tab === 'routines' ? ROUTINES.length : ACTIVE_DRILL_IDS.length;
+      const visible = Math.min(size, c.height - y - 4);
+      const offset = Math.max(0, Math.min(this.selected - visible + 1, size - visible));
+      const label = this.tab === 'routines' ? 'Routines' : 'Exercises';
+      section(c, x, y++, leftW, visible === size ? `${label} · ${size}` : `${label} · ${offset + 1}–${offset + visible} of ${size}`, p);
+      for (let i = offset; i < offset + visible; i++) {
+        if (this.tab === 'routines') {
+          const r = ROUTINES[i];
+          this.row(c, x, y++, leftW, this.selected === i, r.shortcutKey, r.name, r.steps.map((id) => SHORT_NAMES[id]).join(' → '), `~${r.estimatedMinutes}m`);
+        } else {
+          const id = ACTIVE_DRILL_IDS[i];
+          const inSequence = this.sequence.filter((step) => step === id).length;
+          this.row(c, x, y++, leftW, this.selected === i, String(i + 1), DRILLS[id].name, inSequence ? `In sequence ×${inSequence}` : '', clock(DRILLS[id].targetDurationSec * 1000));
+        }
+      }
+
+      y++;
+      section(c, x, y++, leftW, this.sequence.length ? `Sequence · ${this.sequence.length}` : 'Sequence', p);
+      const sequenceText = this.sequence.length
+        ? `R run · ${this.sequence.map((id) => SHORT_NAMES[id]).join(' → ')}`
+        : 'A add · ⌫ remove · R run';
+      c.text(x + 2, y++, truncate(this.notice?.text ?? sequenceText, leftW - 2), { fg: this.notice ? p.accent : p.muted });
+      if (y + 1 < c.height) {
+        const routine = ROUTINES[this.routineIndex];
+        const description = this.tab === 'routines'
+          ? `${routine.tagline} ${routine.whenToUse}` : DRILLS[ACTIVE_DRILL_IDS[this.exerciseIndex]].shortDesc;
+        for (const line of wrap(description, leftW - 2)) {
+          if (++y >= c.height - 1) break;
+          c.text(x + 2, y, line, { fg: p.body });
+        }
+      }
+    }
+
+    if (wide) {
+      const px = x + leftW + 4;
+      const pw = c.width - px - 2;
+      const keyRows = hintRows(pw, PLATE_KEYS);
+      hints(c, { x: px, y: 1, w: pw, h: keyRows }, PLATE_KEYS, p);
+      const label = app.plate.describe();
+      const status = app.plate.settled ? '● settled' : '◌ settling';
+      c.text(px, keyRows + 1, `${truncate(label, pw - textWidth(status) - 3)}   ${status}`, { fg: p.muted });
+      const plateY = keyRows + 3;
+      app.drawPlate(c, px, plateY, pw, c.height - plateY - 1);
+    }
+  }
+
+  private row(c: Canvas, x: number, y: number, w: number, selected: boolean, key: string, name: string, detail: string, right: string): void {
+    const p = this.app.palette;
+    if (selected) c.fill(x, y, w, 1, ' ', { bg: p.surface2 });
+    if (selected) c.text(x, y, '▸', { fg: p.accent, attr: BOLD });
+    keycap(c, x + 2, y, key, p, selected);
+    const rightX = x + w - textWidth(right);
+    c.text(x + 6, y, truncate(name, rightX - x - 8), { fg: selected ? p.ink : p.body, attr: selected ? BOLD : 0 });
+    if (detail) c.text(x + 29, y, truncate(detail, Math.max(0, rightX - x - 30)), { fg: p.dim });
+    c.text(rightX, y, right, { fg: p.muted });
+  }
+}
