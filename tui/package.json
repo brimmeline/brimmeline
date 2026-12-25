@@ -1,0 +1,28 @@
+{
+  "name": "@brimmeline/cli",
+  "version": "0.1.0",
+  "description": "Brimmeline in the terminal: an ANSI companion with a live Braille Chladni plate and no third-party runtime dependencies.",
+  "type": "module",
+  "bin": {
+    "brimmeline": "./dist/brimmeline.mjs"
+  },
+  "files": [
+    "CONTENT_SOURCES.md",
+    "dist/brimmeline.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test",
+    "start": "node dist/brimmeline.mjs",
+    "demo": "node dist/brimmeline.mjs --plate-demo"
+  },
+  "devDependencies": {
+    "rolldown": "1.3.4"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

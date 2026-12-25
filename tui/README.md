@@ -1,0 +1,197 @@
+# @brimmeline/cli — Brimmeline in the terminal
+
+An ANSI TUI companion to the Brimmeline web app. It uses the **same engine** (`app/src/core/`) for
+the eight exercises, all six routines, the session runner, optional before-and-after reaction time,
+and v2 session backups. The CLI has no third-party runtime dependencies or network access.
+
+The launcher opens on **Exercises**. Use **←/→** to switch to **Routines**, or **?** to see
+all launcher keys without looking away from the list.
+
+## Requirements
+
+- Node.js 24 or newer. The built file uses only `node:` built-ins.
+- A terminal with truecolor (24-bit) support and a font with Unicode Braille (U+2800–U+28FF) and
+  box-drawing glyphs. iTerm2, WezTerm, Kitty, Ghostty, Alacritty, Windows Terminal, GNOME Terminal and
+  tmux (with `Tc`/`RGB`) all work.
+- A window of at least 60×20. The live plate appears beside the launcher at 100×24 and larger.
+
+## Build and run
+
+From a source checkout or staged source candidate, use the lockfile to install the build tool.
+You do not need to install the web app:
+
+```sh
+cd tui
+npm ci                         # installs the pinned Rolldown build dependency
+npm run build                  # → dist/brimmeline.mjs
+node dist/brimmeline.mjs        # launch
+./dist/brimmeline.mjs --help
+```
+
+Only Node is required to run the resulting `brimmeline.mjs`. The file does not need the source
+checkout or any `node_modules` directory.
+
+To put `brimmeline` on your `PATH`, symlink the built file, e.g.
+`ln -s "$PWD/dist/brimmeline.mjs" ~/.local/bin/brimmeline`.
+
+### Non-interactive commands
+
+| Command | What it does |
+| --- | --- |
+| `brimmeline --version` | Print the version |
+| `brimmeline --help` | Usage and keys |
+| `brimmeline --plate-demo [=0..4 \| scatter \| n,m]` | Settle a plate off-screen, print it as Braille with stats, and exit (good CI smoke test; colour only on a TTY) |
+| `brimmeline --export > backup.json` | Write every session as a web-app–compatible v2 backup |
+| `brimmeline --import backup.json` | Merge a backup exported from the web app (by session id) |
+| `--data-dir DIR` | Use another data directory |
+| `--light` / `--dark` | Start in Daylight or Night |
+| `--no-color` / `NO_COLOR=1` | Plain plate demo output |
+
+## Keys
+
+Ctrl+C quits from anywhere. Ctrl+T toggles the theme from anywhere, and **T** does the same on any
+screen that isn't taking typed text.
+
+### Launcher
+
+| Key | Action |
+| --- | --- |
+| ← → | Switch Exercises / Routines |
+| ↑ ↓ (Tab / Shift+Tab) | Move through the current list |
+| Enter / Space | Start the highlighted item |
+| 1–8 | Start a numbered exercise in Exercises |
+| 1–6 | Start a numbered routine in Routines |
+| A | Add the highlighted exercise to the custom sequence |
+| Backspace | Remove the last exercise from the sequence |
+| R | Run the custom sequence |
+| ? | Show or hide the launcher keys |
+| B | Toggle before/after reaction time |
+| H | Open saved sessions, the reaction chart and routine stats |
+| Z | Plate-only Zen mode |
+| [ ] | Previous or next plate mode (presets 0–4, then Scatter) |
+| K | Kick the plate |
+| T | Night ⇄ Daylight |
+| Q / Esc | Quit |
+
+### Plate-only Zen mode (Z)
+
+| Key | Action |
+| --- | --- |
+| 0 – 4 | Preset modes (2,1) (3,1) (4,2) (6,2) (8,3) |
+| S | Scatter (undriven, uniform sand) |
+| ← → | n, the number of nodal diameters (1–12) |
+| ↑ ↓ | m, the number of nodal rings (1–5) |
+| [ ] | Cycle presets and Scatter |
+| K / Space / Enter | Kick |
+| H | Hide or show the key bar |
+| Z / Q / Esc | Back to the launcher |
+
+### In every drill
+
+| Key | Action |
+| --- | --- |
+| Space | Continue when an instruction card appears between parts. The next part waits for you |
+| Tab | Next: save this drill (marked partial if unfinished) and continue |
+| Ctrl+F | I'm ready: save this drill and skip the rest of the routine (to the after reaction-time test, if on) |
+| Enter | Continue once the drill has finished |
+| Esc, Esc | Leave the run without saving |
+
+### The drills
+
+| Drill | Keys |
+| --- | --- |
+| Read, retell, extend | Space starts, pauses the pacer, or marks keywords; ← → scroll when paused; R peeks, C changes the connective |
+| Impromptu brief | Space plans, speaks, or marks beats; F changes structure, Y edits a private prompt, Enter moves to the objection; W toggles whisper mode |
+| Arithmetic ramp | Space starts or reveals; J K L choose. M switches to Estimate (F/J or 1/2). E toggles direct entry: digits, minus, Backspace, Enter. Ends with one untimed check |
+| Word bridge | Space starts. Type a displayed choice or fill it with 1–3, then Enter. For the two untimed links, Enter reveals the answer, then J marks a hit and K a miss |
+| Word flood | Type or Space to start; Enter adds an entry, ← → edit, Ctrl+U clears. ↑ ↓ scroll the final ideas |
+| Spatial grid | Space starts; Q W E / A S D / Z X C choose cells directly, or use arrows and Enter |
+| Ignition breath | Read the safety check first; Space to begin seated or resume, P to pause |
+| Running count | Space starts; C switches cards/symbols and restarts the current count. At a probe, J K L ; choose, or type a signed number and press Enter. Keep a second count from level 4 |
+
+### Before/after reaction time (optional, B)
+
+Press **B** before you start an exercise, routine, or sequence to measure two-choice reaction time
+before and after your warm-up (a simple gauge of alertness). Press **Space** to start each test:
+three practice trials and twelve scored ones. Press **F** when an L appears on the left and **J**
+when an R appears on the right. Press **S** to skip a test. Finish compares median reaction times
+only if each test has at least four valid correct responses. Wider panes also show a chart
+(○ before, ● after).
+
+### Finish
+
+If the results don't all fit, press **↑/↓** to review them or **Home/End** to jump to the start or
+end. Narrow windows show compact results; wider windows keep the score cards. Review works before
+and after saving. Press **1–5** to rate and save, or **Enter** to save without rating.
+
+### Session history (H)
+
+Press **H** from the launcher. **Sessions** shows saved results, newest first, including exercise
+metrics and readiness ratings. Use **↑/↓** or **PgUp/PgDn** to browse. Use **←/→** to switch to
+**Reaction** for the latest valid before/after comparisons, or **Routines** for run counts and
+median changes. **Esc** returns to the launcher. With **--data-dir DIR**, History uses that folder.
+
+## Your data
+
+Sessions and preferences live in `~/.config/brimmeline/` (or `$XDG_CONFIG_HOME/brimmeline`, or
+`$BRIMMELINE_HOME`):
+
+- `sessions.json` has the same text the web app keeps under `localStorage["dialled.sessions"]`, which
+  is `exportSessionsJson()`: `{ "schemaVersion": 2, "sessions": [SessionRecord, …] }`. It **is** a
+  web-app backup. Import it in the browser, or drop a browser backup here (or use `--import`).
+- `preferences.json` holds the web app's `UserPreferences`, normalized by the same core code.
+
+Writes are atomic (temp file + rename), with mode `0600` in a `0700` directory.
+
+## The plate
+
+`src/braillePlate.ts` simulates 3,200 sand grains on a circular plate driven by the web app's exact
+standing-wave field `J_n(kr)·cos(nθ)` (`app/src/core/chladniModes.ts`). Grains drift viscously down
+the gradient of the squared amplitude to the nodal lines, with the same velocity blending as the web
+app's Canvas renderer. The circle is projected at the web plate's viewing angle onto a Braille
+dot grid, with terminal cell proportions taken into account. Short ASCII tool marks and reflected
+light give the steel its engraved finish. The thin rim shows the tilt; actual proportions vary
+with your font and terminal settings.
+
+After each excitation (mode change, scatter or kick), the drive anneals and the sand settles in about
+2.5 s. The plate then sleeps. `advance()` becomes a no-op and the app arms no timers, so an idle
+launcher uses 0% CPU.
+
+## Tests
+
+```sh
+cd tui
+node --test                      # or: npm test
+```
+
+- `src/braillePlate.test.ts` covers the Braille bit layout, the plate projection, the field matching
+  the Bessel zeros, settling on the nodal lines for every preset, the sleep contract, determinism,
+  steppers, cycling, kick and the canvas output.
+- `src/storage.test.ts` covers data-dir precedence, atomic private writes, and a full
+  `createRun → completeDrill → toRecord → appendSession` round trip. It also checks that `sessions.json`
+  matches `exportSessionsJson` byte for byte, two-way import with the web app, legacy normalization,
+  and rejection of invalid records.
+- `src/routineScreens.test.ts` checks that all six routines reach Finish and save v2 records, that
+  eight exercise number keys work on Exercises, routine number keys work on Routines, and custom
+  sequences save from the compact launcher. It also checks scrolling and resizing Finish, and drill timing for Ignition breath,
+  Arithmetic ramp, Word bridge, and Running count.
+
+`app/src/core` uses bundler-style extensionless imports. `src/testHooks.ts` registers a small
+`node:module` resolve hook so the tests run on Node's native TypeScript support.
+
+## Layout
+
+```
+tui/
+  package.json          @brimmeline/cli · bin brimmeline → dist/brimmeline.mjs · no dependencies
+  package-lock.json     locked build-only dependencies
+  scripts/build.mjs     Rolldown → one executable ESM file and a module-boundary check
+  scripts/stage-release.mjs  stage a local source candidate in a new directory
+  src/index.ts          CLI flags, non-TTY commands, signal-safe startup
+  src/app.ts            terminal lifecycle, on-demand frame scheduler, session-run state machine
+  src/ansi.ts           cell canvas + diffing truecolor renderer (synchronized output, alt screen)
+  src/braillePlate.ts   Braille raster + Chladni grain simulation + forged-steel drawing
+  src/storage.ts        FileStorage (StorageLike) over ~/.config/brimmeline
+  src/core.ts           the single bridge to app/src/core
+  src/screens/          launcher, zen, history, probe, readiness, finish, and one file per drill
+```

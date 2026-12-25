@@ -1,0 +1,70 @@
+/** Raw-mode stdin byte stream → key events. */
+
+export interface Key {
+  /** 'char' for printable text, otherwise a named key. */
+  name:
+    | 'char' | 'enter' | 'tab' | 'backtab' | 'backspace' | 'delete' | 'escape'
+    | 'up' | 'down' | 'left' | 'right' | 'home' | 'end' | 'pageup' | 'pagedown' | 'unknown';
+  /** The printable character for 'char', or the letter for ctrl combinations. */
+  ch: string;
+  ctrl: boolean;
+  alt: boolean;
+}
+
+const key = (name: Key['name'], ch = '', ctrl = false, alt = false): Key => ({ name, ch, ctrl, alt });
+
+const CSI_FINAL: Record<string, Key['name']> = {
+  A: 'up', B: 'down', C: 'right', D: 'left', H: 'home', F: 'end', Z: 'backtab',
+};
+const CSI_TILDE: Record<string, Key['name']> = {
+  '1': 'home', '3': 'delete', '4': 'end', '5': 'pageup', '6': 'pagedown', '7': 'home', '8': 'end',
+};
+
+export function parseKeys(data: string): Key[] {
+  const keys: Key[] = [];
+  const chars = [...data];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === '\x1b') {
+      const next = chars[i + 1];
+      if (next === undefined) {
+        keys.push(key('escape'));
+        continue;
+      }
+      if (next === '[' || next === 'O') {
+        // CSI / SS3: parameters then a final byte in @..~
+        let j = i + 2;
+        let params = '';
+        while (j < chars.length && !/[@-~]/u.test(chars[j])) params += chars[j++];
+        const final = chars[j] ?? '';
+        i = j;
+        const ctrl = /;5$/u.test(params);
+        if (final === '~') keys.push(key(CSI_TILDE[params.split(';')[0]] ?? 'unknown', '', ctrl));
+        else keys.push(key(CSI_FINAL[final] ?? 'unknown', '', ctrl));
+        continue;
+      }
+      if (next === '\x1b') {
+        keys.push(key('escape'));
+        continue;
+      }
+      // Alt + key
+      i++;
+      keys.push(key(next === '\x7f' ? 'backspace' : 'char', next, false, true));
+      continue;
+    }
+    if (c === '\r' || c === '\n') keys.push(key('enter'));
+    else if (c === '\t') keys.push(key('tab'));
+    else if (c === '\x7f' || c === '\b') keys.push(key('backspace'));
+    else if (c === '\x00') keys.push(key('char', ' ', true));
+    else if (c < ' ') keys.push(key('char', String.fromCharCode(c.charCodeAt(0) + 96), true));
+    else keys.push(key('char', c));
+  }
+  return keys;
+}
+
+export const isChar = (k: Key, ...chars: string[]): boolean =>
+  k.name === 'char' && !k.ctrl && !k.alt && chars.includes(k.ch.toLowerCase());
+
+export const isCtrl = (k: Key, letter: string): boolean => k.name === 'char' && k.ctrl && k.ch === letter;
+
+export const isPrintable = (k: Key): boolean => k.name === 'char' && !k.ctrl && !k.alt;

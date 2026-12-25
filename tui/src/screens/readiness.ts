@@ -1,0 +1,50 @@
+import { BOLD, type Canvas } from '../ansi.ts';
+import type { App, Screen } from '../app.ts';
+import { describeRunPlan } from '../core.ts';
+import { isChar, type Key } from '../input.ts';
+import { footer, header, keycap } from '../ui.ts';
+
+export const READINESS_LABELS = ['Foggy', 'Slow', 'Steady', 'Clear', 'Sharp'] as const;
+
+/** Draw a 1–5 readiness scale centred on row y. */
+export function readinessScale(c: Canvas, app: App, y: number, selected: number | null): void {
+  const p = app.palette;
+  const itemW = 12;
+  let x = Math.floor((c.width - itemW * 5) / 2);
+  READINESS_LABELS.forEach((label, i) => {
+    const active = selected === i + 1;
+    keycap(c, x + 4, y, String(i + 1), p, active);
+    c.center(x, itemW, y + 1, label, { fg: active ? p.accent : p.muted, attr: active ? BOLD : 0 });
+    x += itemW;
+  });
+}
+
+/** Asked once at the start of a measured run (readinessBefore). */
+export class ReadinessScreen implements Screen {
+  private readonly app: App;
+
+  constructor(app: App) {
+    this.app = app;
+  }
+
+  nextFrame(): number | null {
+    return null;
+  }
+
+  key(k: Key): void {
+    if (k.name === 'escape') return this.app.abandonRun();
+    if (k.name === 'enter') return this.app.setReadinessBefore(null);
+    if (isChar(k, '1', '2', '3', '4', '5')) this.app.setReadinessBefore(Number(k.ch));
+  }
+
+  render(c: Canvas): void {
+    const p = this.app.palette;
+    const run = this.app.run;
+    header(c, p, run ? describeRunPlan(run.routineId, run.plannedDrills) : 'Session', 'before you start');
+    const top = footer(c, p, [['1-5', 'rate'], ['Enter', 'skip'], ['Esc', 'leave']]);
+    const mid = Math.floor(top / 2);
+    c.center(0, c.width, mid - 3, 'How ready do you feel right now?', { fg: p.ink, attr: BOLD });
+    c.center(0, c.width, mid - 2, 'Saved so you can compare how you feel afterward.', { fg: p.muted });
+    readinessScale(c, this.app, mid, null);
+  }
+}

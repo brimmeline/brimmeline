@@ -1,0 +1,157 @@
+import { BOLD, type Canvas } from '../ansi.ts';
+import type { App, Screen } from '../app.ts';
+import {
+  createProbeState, presentProbeStimulus, respondProbe, startProbe, summarizeProbe, tickProbe,
+  type ProbeState, type ProbeSummary, type ProbeTrialResult,
+} from '../core.ts';
+import { isChar, type Key } from '../input.ts';
+import { BIG_GLYPH_SIZE, bigGlyph, footer, header, type Hint, keycap } from '../ui.ts';
+
+const TIMEOUT_MS = 1_500;
+const FEEDBACK_MS = 450;
+
+/**
+ * Optional 2-choice reaction probe (F = left / L, J = right / R), run before and
+ * after the drills. Timing uses one monotonic clock (performance.now) for the
+ * stimulus onset and every response, as core/probe.ts requires.
+ */
+export class ProbeScreen implements Screen {
+  private readonly app: App;
+  private readonly kind: 'probe-before' | 'probe-after';
+  private state: ProbeState | null = null;
+  private summary: ProbeSummary | null = null;
+  private feedback: { result: ProbeTrialResult; until: number } | null = null;
+
+  constructor(app: App, kind: 'probe-before' | 'probe-after') {
+    this.app = app;
+    this.kind = kind;
+  }
+
+  private sync(now: number): void {
+    const s = this.state;
+    if (!s || (s.phase !== 'delay' && s.phase !== 'stimulus')) return;
+    const before = s.results.length;
+    this.state = tickProbe(s, now - s.nowMs);
+    this.noteResult(before, now);
+  }
+
+  private noteResult(before: number, now: number): void {
+    const s = this.state!;
+    if (s.results.length > before) this.feedback = { result: s.results.at(-1)!, until: now + FEEDBACK_MS };
+    if (s.phase === 'finished' && !this.summary) this.summary = summarizeProbe(s);
+  }
+
+  nextFrame(now: number): number | null {
+    const s = this.state;
+    const fb = this.feedback && this.feedback.until > now ? this.feedback.until - now : Infinity;
+    if (!s || s.phase === 'finished' || s.phase === 'paused' || s.phase === 'ready') return Number.isFinite(fb) ? fb : null;
+    if (s.phase === 'delay') return Math.max(0, Math.min(fb, s.remainingDelayMs - (now - s.nowMs)));
+    const onset = s.stimulusOnsetMs ?? now;
+    return Math.max(1, Math.min(fb, TIMEOUT_MS - (now - onset) + 2));
+  }
+
+  key(k: Key, now: number): void {
+    if (k.name === 'escape') return this.app.abandonRun();
+    const s = this.state;
+    if (!s) {
+      if (isChar(k, ' ') || k.name === 'enter') this.state = startProbe(createProbeState('keyboard'), now);
+      else if (isChar(k, 's')) this.app.completeProbe(null);
+      return;
+    }
+    if (s.phase === 'finished') {
+      if (k.name === 'enter' || isChar(k, ' ')) this.app.completeProbe(this.summary);
+      return;
+    }
+    if (isChar(k, 's')) return this.app.completeProbe(null);
+    if (s.phase === 'paused' && isChar(k, ' ')) {
+      this.state = startProbe(s, now);
+      return;
+    }
+    const side = isChar(k, 'f') ? 'left' : isChar(k, 'j') ? 'right' : null;
+    if (!side) return;
+    this.sync(now);
+    const before = this.state!.results.length;
+    this.state = respondProbe(this.state!, side, now, 'keyboard');
+    this.noteResult(before, now);
+  }
+
+  render(c: Canvas, now: number): void {
+    const p = this.app.palette;
+    const title = this.kind === 'probe-before' ? 'Reaction time · Before' : 'Reaction time · After';
+    this.sync(now);
+    const s = this.state;
+    // Present the stimulus on the very frame that draws it.
+    if (s && s.phase === 'delay' && s.remainingDelayMs <= 0) this.state = presentProbeStimulus(s, now);
+    const state = this.state;
+
+    const trial = state ? Math.min(state.trialIndex, state.trials.length - 1) : 0;
+    const spec = state?.trials[trial];
+    const right = !state ? '15 trials · ~25 s'
+      : state.phase === 'finished' ? 'complete'
+        : spec?.isPractice ? `practice ${trial + 1} of 3` : `trial ${trial - 2} of 12`;
+    header(c, p, title, right);
+    const hints: Hint[] = !state
+      ? [['Space', 'start'], ['S', 'skip check'], ['Esc', 'leave']]
+      : state.phase === 'finished' ? [['Enter', 'continue']]
+        : [['F', 'L on the left'], ['J', 'R on the right'], ['S', 'skip'], ['Esc', 'leave']];
+    const top = footer(c, p, hints);
+    const midY = 2 + Math.floor((top - 2) / 2);
+    const w = c.width;
+
+    if (!state) {
+      c.center(0, w, midY - 4, 'Two-choice reaction time', { fg: p.ink, attr: BOLD });
+      c.center(0, w, midY - 2, 'Press F when L appears on the left.', { fg: p.body });
+      c.center(0, w, midY - 1, 'Press J when R appears on the right.', { fg: p.body });
+      c.center(0, w, midY + 1, 'Three practice trials, then twelve scored.', { fg: p.muted });
+      c.center(0, w, midY + 2, this.kind === 'probe-before'
+        ? 'Simple reaction time is a quick gauge of alertness.'
+        : 'Same test as before, so you can compare reaction times.', { fg: p.muted });
+      c.center(0, w, midY + 4, 'Space to start', { fg: p.accent, attr: BOLD });
+      return;
+    }
+
+    if (state.phase === 'finished' && this.summary) {
+      const sm = this.summary;
+      c.center(0, w, midY - 3, 'Reaction time recorded', { fg: p.ink, attr: BOLD });
+      const median = sm.medianMs === null ? '—' : `${Math.round(sm.medianMs)} ms`;
+      const iqr = sm.iqrMs === null ? '' : ` · IQR ${Math.round(sm.iqrMs)} ms`;
+      c.center(0, w, midY - 1, `Median ${median}${iqr} · accuracy ${Math.round(sm.accuracy * 100)}%`, { fg: p.accent, attr: BOLD });
+      if (sm.insufficient) c.center(0, w, midY + 1, 'Fewer than 4 valid hits — this check won’t be compared.', { fg: p.danger });
+      c.center(0, w, midY + 3, 'Enter to continue', { fg: p.muted });
+      return;
+    }
+
+    // Two response fields and the stimulus.
+    const fieldW = Math.min(30, Math.floor((w - 12) / 2));
+    const fieldH = BIG_GLYPH_SIZE.h + 4;
+    const fy = midY - Math.floor(fieldH / 2);
+    const lx = Math.floor(w / 2) - fieldW - 4;
+    const rx = Math.floor(w / 2) + 4;
+    const fb = this.feedback && this.feedback.until > now ? this.feedback.result : null;
+    const fbColor = fb ? (fb.status === 'correct' ? p.good : p.danger) : p.line;
+    c.box(lx, fy, fieldW, fieldH, { fg: fb?.side === 'left' ? fbColor : p.line });
+    c.box(rx, fy, fieldW, fieldH, { fg: fb?.side === 'right' ? fbColor : p.line });
+    keycap(c, lx + Math.floor(fieldW / 2) - 1, fy + fieldH, 'F', p);
+    keycap(c, rx + Math.floor(fieldW / 2) - 1, fy + fieldH, 'J', p);
+
+    if (state.phase === 'stimulus' && spec) {
+      const x = (spec.side === 'left' ? lx : rx) + Math.floor((fieldW - BIG_GLYPH_SIZE.w) / 2);
+      bigGlyph(c, x, fy + 2, spec.symbol, p.ink);
+    } else {
+      c.set(Math.floor(w / 2) - 1, midY, '+', { fg: p.muted, attr: BOLD });
+    }
+    if (state.phase === 'paused') c.center(0, w, fy + fieldH + 2, 'Paused · Space to resume', { fg: p.accent });
+    if (fb) {
+      const text = fb.status === 'correct' ? `${Math.round(fb.rtMs ?? 0)} ms`
+        : fb.status === 'wrong' ? 'Other side'
+          : fb.status === 'too-early' ? 'Too early' : fb.status === 'timeout' ? 'Too slow' : '';
+      c.center(0, w, fy + fieldH + 2, text, { fg: fbColor, attr: BOLD });
+    }
+    // Trial pips
+    const pips = state.trials.map((t, i) => {
+      const result = state.results[i];
+      return result ? (result.status === 'correct' ? '●' : '×') : i === state.trialIndex ? '◉' : t.isPractice ? '·' : '○';
+    }).join(' ');
+    c.center(0, w, fy - 2, pips, { fg: p.muted });
+  }
+}
