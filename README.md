@@ -6,11 +6,21 @@ sequences, compact session history, optional before-and-after reaction time, and
 Braille Chladni plate. It runs offline with zero third-party runtime dependencies and
 exchanges v2 session backups with the web app.
 
-## Install with Homebrew (macOS & Linux)
+## Install
+
+**Homebrew (macOS & Linux):**
 
 ```sh
 brew install brimmeline/tap/brimmeline
 brimmeline
+```
+
+**npm (Node.js 24+, macOS / Linux / Windows):**
+
+```sh
+npx brimmeline
+# or install globally:
+npm install -g brimmeline
 ```
 
 ## Or run a release ZIP directly
