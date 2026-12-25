@@ -1,15 +1,36 @@
 {
-  "name": "@brimmeline/cli",
+  "name": "brimmeline",
   "version": "0.1.0",
-  "description": "Brimmeline in the terminal: an ANSI companion with a live Braille Chladni plate and no third-party runtime dependencies.",
+  "description": "Cognitive warm-up tool for the terminal: eight short exercises, six routines, optional before-and-after reaction time, and a live Braille Chladni plate with zero runtime dependencies.",
+  "homepage": "https://brimmeline.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brimmeline/brimmeline.git",
+    "directory": "tui"
+  },
+  "bugs": {
+    "url": "https://github.com/brimmeline/brimmeline/issues"
+  },
+  "keywords": [
+    "cli",
+    "tui",
+    "terminal",
+    "cognitive",
+    "warmup",
+    "focus",
+    "productivity",
+    "mental-math"
+  ],
   "type": "module",
   "bin": {
     "brimmeline": "./dist/brimmeline.mjs"
   },
   "files": [
     "CONTENT_SOURCES.md",
-    "dist/brimmeline.mjs",
-    "README.md"
+    "LICENSE",
+    "READING_CREDITS.md",
+    "README.md",
+    "dist/brimmeline.mjs"
   ],
   "engines": {
     "node": ">=24"
@@ -18,11 +39,11 @@
     "build": "node scripts/build.mjs",
     "test": "node --test",
     "start": "node dist/brimmeline.mjs",
-    "demo": "node dist/brimmeline.mjs --plate-demo"
+    "demo": "node dist/brimmeline.mjs --plate-demo",
+    "prepublishOnly": "npm test && npm run build"
   },
   "devDependencies": {
     "rolldown": "1.3.4"
   },
-  "license": "UNLICENSED",
-  "private": true
+  "license": "MIT"
 }

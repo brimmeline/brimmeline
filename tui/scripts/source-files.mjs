@@ -27,6 +27,8 @@ const sharedSources = new Set([
 const sourceFiles = [
   '.gitignore',
   'tui/CONTENT_SOURCES.md',
+  'tui/LICENSE',
+  'tui/READING_CREDITS.md',
   'tui/README.md',
   'tui/package.json',
   'tui/package-lock.json',

@@ -1,11 +1,25 @@
-# @brimmeline/cli — Brimmeline in the terminal
+# brimmeline — Brimmeline in the terminal
 
-An ANSI TUI companion to the Brimmeline web app. It uses the **same engine** (`app/src/core/`) for
-the eight exercises, all six routines, the session runner, optional before-and-after reaction time,
-and v2 session backups. The CLI has no third-party runtime dependencies or network access.
+An ANSI TUI companion to [brimmeline.com](https://brimmeline.com). It uses the **same engine**
+(`app/src/core/`) for the eight exercises, all six routines, the session runner, optional
+before-and-after reaction time, and v2 session backups. The CLI has no third-party runtime
+dependencies or network access.
 
-The launcher opens on **Exercises**. Use **←/→** to switch to **Routines**, or **?** to see
-all launcher keys without looking away from the list.
+## Install
+
+```sh
+# Try immediately with Node.js 24+
+npx brimmeline
+
+# Or install globally with npm
+npm install -g brimmeline
+
+# Or install with Homebrew (macOS & Linux)
+brew install brimmeline/tap/brimmeline
+```
+
+Then run `brimmeline`. The launcher opens on **Exercises**. Use **←/→** to switch to **Routines**,
+or **?** to see all launcher keys without looking away from the list.
 
 ## Requirements
 
@@ -183,7 +197,7 @@ node --test                      # or: npm test
 
 ```
 tui/
-  package.json          @brimmeline/cli · bin brimmeline → dist/brimmeline.mjs · no dependencies
+  package.json          brimmeline · bin brimmeline → dist/brimmeline.mjs · no dependencies
   package-lock.json     locked build-only dependencies
   scripts/build.mjs     Rolldown → one executable ESM file and a module-boundary check
   scripts/stage-release.mjs  stage a local source candidate in a new directory
