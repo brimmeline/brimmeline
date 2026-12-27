@@ -6,7 +6,6 @@ import { hintRows, hints, type Hint } from '../ui.ts';
 
 const HINTS: Hint[] = [
   ['0-4', 'presets'], ['S', 'scatter'], ['←→', 'n diameters'], ['↑↓', 'm rings'], ['[ ]', 'cycle'],
-  ['K', 'kick'], ['T', 'theme'], ['Z', 'back'],
 ];
 
 /** Plate-only mode: the whole terminal becomes the forged-steel disc. */
@@ -60,7 +59,10 @@ export class ZenScreen implements Screen {
       return;
     }
     const width = c.width - 4;
-    const nav: Hint[] = [...HINTS, ['H', 'hide keys']];
+    const { vimNav } = resolveKeybindings(this.app.prefs);
+    const nav: Hint[] = [
+      ...HINTS, [vimNav ? '⇧K' : 'K', 'kick'], ['T', 'theme'], ['Z', 'back'], [vimNav ? '⇧H' : 'H', 'hide keys'],
+    ];
     const rows = hintRows(width, nav);
     hints(c, { x: 2, y: 1, w: width, h: rows }, nav, p);
     this.app.drawPlate(c, 2, rows + 2, width, c.height - rows - 3);

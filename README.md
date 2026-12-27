@@ -3,8 +3,9 @@
 A cognitive warm-up tool for the terminal, built as a local-first companion to
 [brimmeline.com](https://brimmeline.com). It ships eight exercises, six routines, custom
 sequences, compact session history, optional before-and-after reaction time, and a live
-Braille Chladni plate. It runs offline with zero third-party runtime dependencies and
-exchanges v2 session backups with the web app.
+Braille Chladni plate. It runs offline by default with zero third-party runtime dependencies,
+exchanges v2 session backups with the web app, and supports optional opt-in cross-device
+session sync with a Brimmeline Polar lifetime key.
 
 ## Install
 
@@ -25,7 +26,7 @@ npm install -g brimmeline
 
 ## Or run a release ZIP directly
 
-Download `brimmeline-cli-v0.2.0.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
+Download `brimmeline-cli-v0.3.0.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
 
 ```sh
 node brimmeline.mjs

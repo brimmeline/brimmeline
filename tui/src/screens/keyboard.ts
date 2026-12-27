@@ -51,7 +51,7 @@ export class KeyboardSettings {
     const p = app.palette;
     const kb = resolveKeybindings(app.prefs);
     const active = detectKeyLayoutPreset(kb);
-    const x = Math.max(2, Math.floor((c.width - 54) / 2));
+    const x = Math.max(2, Math.floor((c.width - 56) / 2));
     c.text(x, 1, 'Keyboard settings', { fg: p.ink, attr: BOLD });
     c.text(x, 3, 'Layout', { fg: p.muted });
     KEY_LAYOUT_PRESETS.forEach(({ id, label }, i) => {
@@ -59,11 +59,12 @@ export class KeyboardSettings {
         { fg: active === id ? p.accent : p.body });
     });
     c.text(x, 7, `V  Vim navigation (h/j/k/l)    ${kb.vimNav ? 'On' : 'Off'}`, { fg: p.ink });
-    c.text(x, 8, 'In Vim mode use Shift+H and Shift+K for shortcuts.', { fg: p.muted });
+    c.text(x, 8, 'In Vim mode use Shift+K to kick (Shift+H hides Zen keys).', { fg: p.muted });
     groups.forEach(([key, label, name], i) => {
       c.text(x, 10 + i, key.toUpperCase() + '  ' + label, { fg: p.body });
       c.text(x + 20, 10 + i, name === 'spatialGrid' ? formatSpatialGridHint(kb[name]) : kb[name].join('  '), { fg: p.accent });
     });
+    c.text(x, 16, 'Readline ^A/E ends ^B/F char Alt+B/F word ^U/K/W erase', { fg: p.body });
     if (!this.group) {
       c.text(x, 14, 'G / L / C  Edit a group     R  Reset to defaults', { fg: p.body });
       c.text(x, 17, 'Changes save immediately  ·  Esc  Back', { fg: p.muted });

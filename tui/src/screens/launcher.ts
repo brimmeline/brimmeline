@@ -7,11 +7,11 @@ import { clock, type Hint, hintRows, hints, keycap, section, SHORT_NAMES, wordma
 
 type Tab = 'exercises' | 'routines';
 const NAV: Hint[] = [['←→', 'tabs'], ['↑↓', 'select'], ['Enter', 'start'], ['?', 'keys']];
-const PLATE_KEYS: Hint[] = [['K', 'kick'], ['[ ]', 'mode'], ['S', 'scatter'], ['Z', 'plate only']];
-const KEYS: Hint[] = [
+const plateKeys = (vim: boolean): Hint[] => [[vim ? '⇧K' : 'K', 'kick'], ['[ ]', 'mode'], ['S', 'scatter'], ['Z', 'plate only']];
+const KEYS = (plate: Hint[]): Hint[] => [
   ['1–8', 'exercise'], ['1–6', 'routine tab'], ['Enter / Space', 'start selection'],
   ['A', 'add to sequence'], ['⌫', 'remove last'], ['R', 'run sequence'],
-  ['B', 'before/after reaction time'], ['H', 'history'], ...PLATE_KEYS, ['T', 'theme'], ['Q / Esc', 'quit'],
+  ['B', 'before/after reaction time'], ['Y', 'history'], ['U', 'sync & license'], ...plate, ['T', 'theme'], ['Q / Esc', 'quit'],
 ];
 
 export class LauncherScreen implements Screen {
@@ -112,7 +112,8 @@ export class LauncherScreen implements Screen {
         app.savePrefs({ measureBeforeAfter: !app.prefs.measureBeforeAfter });
         this.flash(app.prefs.measureBeforeAfter ? 'Before/after reaction time on' : 'Before/after reaction time off', now);
         break;
-      case 'h': app.openHistory(); break;
+      case 'u': app.openSync(); break;
+      case 'y': app.openHistory(); break;
       case 'z': app.openZen(); break;
       case '[': app.plate.cycle(-1); break;
       case ']': app.plate.cycle(1); break;
@@ -132,6 +133,8 @@ export class LauncherScreen implements Screen {
     const p = app.palette;
     if (this.notice && now >= this.notice.until) this.notice = null;
 
+    const { vimNav } = resolveKeybindings(app.prefs);
+    const plate = plateKeys(vimNav);
     const wide = c.width >= 100 && c.height >= 24;
     const leftW = wide ? Math.min(56, Math.floor(c.width * 0.48)) : c.width - 4;
     const x = 2;
@@ -142,11 +145,16 @@ export class LauncherScreen implements Screen {
 
     if (this.showKeys) {
       section(c, x, 4, leftW, 'Launcher keys', p);
-      const used = hints(c, { x, y: 6, w: leftW, h: c.height - 9 }, KEYS, p);
-      c.text(x, 7 + used, 'C  Customize keys    ? / Esc to close', { fg: p.muted });
+      const nav = vimNav ? '←→/↑↓ · h/j/k/l' : '←→/↑↓';
+      c.text(x, 5, `Navigate  ${nav} · Ctrl+P/N/B/F/A/E`, { fg: p.body });
+      const used = hints(c, { x, y: 7, w: leftW, h: c.height - 13 }, KEYS(plate), p);
+      section(c, x, 8 + used, leftW, 'Readline text editing', p);
+      c.text(x, 9 + used, 'Ctrl+A/E ends · Ctrl+B/F char', { fg: p.body });
+      c.text(x, 10 + used, 'Alt+B/F word · Ctrl+U/K/W erase', { fg: p.body });
+      c.text(x, 12 + used, 'C  Customize keys    ? / Esc to close', { fg: p.muted });
     } else {
-      const historyX = x + leftW - textWidth(' H  History') - (wide ? 0 : 13);
-      c.text(keycap(c, historyX, 1, 'H', p) + 1, 1, 'History', { fg: p.body });
+      const historyX = x + leftW - textWidth(' Y  History') - (wide ? 0 : 13);
+      c.text(keycap(c, historyX, 1, 'Y', p) + 1, 1, 'History', { fg: p.body });
       keycap(c, x, 4, 'Exercises', p, this.tab === 'exercises');
       keycap(c, x + 13, 4, 'Routines', p, this.tab === 'routines');
       const measure = app.prefs.measureBeforeAfter;
@@ -191,8 +199,8 @@ export class LauncherScreen implements Screen {
     if (wide) {
       const px = x + leftW + 4;
       const pw = c.width - px - 2;
-      const keyRows = hintRows(pw, PLATE_KEYS);
-      hints(c, { x: px, y: 1, w: pw, h: keyRows }, PLATE_KEYS, p);
+      const keyRows = hintRows(pw, plate);
+      hints(c, { x: px, y: 1, w: pw, h: keyRows }, plate, p);
       const label = app.plate.describe();
       const status = app.plate.settled ? '● settled' : '◌ settling';
       c.text(px, keyRows + 1, `${truncate(label, pw - textWidth(status) - 3)}   ${status}`, { fg: p.muted });

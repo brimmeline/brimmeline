@@ -101,13 +101,13 @@ test('at 60×20 the launcher advertises History and the before/after check on bo
   const app = terminal(t);
   for (const [width, height] of [[60, 20], [100, 24], [112, 30]]) {
     const page = render(app, undefined, width, height);
-    assert.match(page.split('\n')[1], /vtest.*H\s+History/);
+    assert.match(page.split('\n')[1], /vtest.*Y\s+History/);
     assert.match(page.split('\n')[4], /Exercises.*Routines.*B\s+Reaction time off/);
   }
   press(app, '\x1b[C');
   press(app, 'b');
   assert.match(render(app), /Exercises.*Routines.*B\s+Reaction time on/);
-  press(app, 'h');
+  press(app, 'y');
   assert.match(render(app), /Session history/);
   press(app, '\x1b');
   press(app, '1\r');
@@ -395,7 +395,7 @@ test('Running count flashes distinct deltas, clears both counters, and finishes 
   assert.equal(summary.metrics?.accuracy, 1);
 });
 
-test('launcher readline navigation and opt-in Vim shortcuts preserve uppercase History', t => {
+test('launcher readline navigation and default Vim shortcuts keep History on Y', t => {
   const app = terminal(t);
   press(app, '\x01\x0e\x0e\x10');
   assert.match(render(app), /▸\s+2\s/);
@@ -403,18 +403,54 @@ test('launcher readline navigation and opt-in Vim shortcuts preserve uppercase H
   assert.match(render(app), /Before a call/);
   press(app, '\x02\x05');
   assert.match(render(app), /▸\s+8\s/);
-  press(app, '?cv');
-  press(app, '\x1b\x1b');
   press(app, '\x01jjk');
   assert.match(render(app), /▸\s+2\s/);
   press(app, 'l');
   assert.match(render(app), /Before a call/);
   press(app, 'h');
   assert.match(render(app), /▸\s+2\s/);
-  press(app, 'H');
-  assert.equal(app.screen.constructor.name, 'HistoryScreen');
-  press(app, 'hl');
-  assert.equal(app.screen.constructor.name, 'HistoryScreen');
+  press(app, 'Y');
+  const sessions = render(app);
+  assert.match(sessions, /Session history/);
+  press(app, 'h');
+  assert.match(render(app), /Session history/);
+  assert.notEqual(render(app), sessions);
+  press(app, 'ly');
+  assert.match(render(app), /Exercises/);
+});
+
+test('60×20 key guide, settings and Zen show the active shortcuts', t => {
+  const app = terminal(t);
+  press(app, '?');
+  const guide = render(app);
+  assert.ok(guide.includes('←→/↑↓ · h/j/k/l · Ctrl+P/N/B/F/A/E'));
+  assert.match(guide, /Y\s+history/);
+  assert.match(guide, /⇧K\s+kick/);
+  assert.match(guide, /quit/);
+  assert.ok(guide.includes('Ctrl+A/E ends · Ctrl+B/F char'));
+  assert.ok(guide.includes('Alt+B/F word · Ctrl+U/K/W erase'));
+  assert.ok(guide.includes('C  Customize keys    ? / Esc to close'));
+  press(app, '?z');
+  assert.match(render(app), /⇧K\s+kick[\s\S]*⇧H\s+hide keys/);
+  press(app, 'z?c');
+  const settings = render(app);
+  assert.match(settings, /Vim navigation.*On/);
+  assert.ok(settings.includes('In Vim mode use Shift+K to kick (Shift+H hides Zen keys).'));
+  assert.match(settings, /Readline.*U\/K\/W erase/);
+  press(app, 'v\x1b');
+  assert.doesNotMatch(render(app), /h\/j\/k\/l|⇧K/);
+  assert.match(render(app), / K\s+kick/);
+  press(app, '?z');
+  assert.match(render(app), / K\s+kick[\s\S]* H\s+hide keys/);
+});
+
+test('saved Finish opens History with Y', t => {
+  const app = terminal(t);
+  app.startRun(['spatial-grid']);
+  press(app, '\t\rh');
+  assert.match(render(app), /Y\s+history/);
+  press(app, 'y');
+  assert.match(render(app), /Session history/);
 });
 
 test('compact keyboard settings validate custom groups, apply presets and reset', t => {
@@ -431,16 +467,16 @@ test('compact keyboard settings validate custom groups, apply presets and reset'
   assert.equal(app.prefs.keybindings?.choices.join(''), 'HASD');
   assert.equal(app.prefs.keybindings?.spatialGrid.join(''), '123456789');
   press(app, '3');
-  assert.equal(app.prefs.keybindings?.vimNav, true);
+  assert.equal(app.prefs.keybindings?.vimNav, false);
   assert.equal(app.prefs.keybindings?.choices.join(''), 'HTNS');
   press(app, 'r');
-  assert.equal(app.prefs.keybindings?.vimNav, false);
+  assert.equal(app.prefs.keybindings?.vimNav, true);
   assert.match(render(app), /QWE\/ASD\/ZXC/);
 });
 
 test('Spatial grid gives bound keys priority over Vim motion and preserves Ctrl+F', t => {
   const app = terminal(t);
-  press(app, '?cvgj23456789\r');
+  press(app, '?cgj23456789\r');
   app.startRun(['spatial-grid']);
   press(app, ' ', 1000);
   assert.match(render(app, 2000), /J23\/456\/789/);

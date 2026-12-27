@@ -72,7 +72,7 @@ export class FinishScreen implements Screen {
       return;
     }
     if (k.name === 'enter' || k.name === 'escape') this.app.openLauncher();
-    else if (isChar(k, 'h')) this.app.openHistory();
+    else if (isChar(k, 'y')) this.app.openHistory();
     else if (isChar(k, 'z')) this.app.openZen();
     else if (isChar(k, 'q')) this.app.quit();
   }
@@ -86,7 +86,7 @@ export class FinishScreen implements Screen {
 
     header(c, p, run.earlyExit ? 'Session ended early' : 'Session complete', describeRunPlan(run.routineId, run.plannedDrills));
     const hintsList: Hint[] = this.saved
-      ? [['Enter', 'back to launcher'], ['H', 'history'], ['Z', 'plate'], ['Q', 'quit']]
+      ? [['Enter', 'back to launcher'], ['Y', 'history'], ['Z', 'plate'], ['Q', 'quit']]
       : [['1-5', 'rate & save'], ['Enter', 'save without rating']];
     const bottom = footer(c, p, hintsList);
     const readinessY = bottom - (this.saved ? 2 : 4);

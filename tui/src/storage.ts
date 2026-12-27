@@ -10,11 +10,12 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { PREFERENCES_STORAGE_KEY, SESSIONS_STORAGE_KEY, type StorageLike } from '../../app/src/core/storage.ts';
+import { LICENSE_STORAGE_KEY, PREFERENCES_STORAGE_KEY, SESSIONS_STORAGE_KEY, type StorageLike } from '../../app/src/core/storage.ts';
 
 export const KEY_FILES: Readonly<Record<string, string>> = {
   [SESSIONS_STORAGE_KEY]: 'sessions.json',
   [PREFERENCES_STORAGE_KEY]: 'preferences.json',
+  [LICENSE_STORAGE_KEY]: 'license.json',
 };
 
 /** $BRIMMELINE_HOME, else $XDG_CONFIG_HOME/brimmeline, else ~/.config/brimmeline. */

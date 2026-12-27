@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { BOLD, Canvas, DiffRenderer, TERM } from './ansi.ts';
 import { drawPlate, PlateSim } from './braillePlate.ts';
 import {
-  appendSession, completeDrill, completeProbe, createRun, currentStage, finishEarly, loadPreferences, loadSessions,
+  appendSession, completeDrill, completeProbe, createRun, currentStage, finishEarly, loadLicense, loadPreferences, loadSessions,
   resolveTheme, savePreferences, toRecord,
   type DrillSummary, type ProbeSummary, type Run, type RunPlan, type SessionRecord, type UserPreferences,
 } from './core.ts';
@@ -20,6 +20,8 @@ import { HistoryScreen } from './screens/history.ts';
 import { LauncherScreen } from './screens/launcher.ts';
 import { ProbeScreen } from './screens/probe.ts';
 import { ReadinessScreen } from './screens/readiness.ts';
+import { SyncScreen } from './screens/sync.ts';
+import { activateLicense, canSyncLicense, deactivateLicense, sessionCount, syncNow, type SyncOptions } from './sync.ts';
 import { ZenScreen } from './screens/zen.ts';
 import type { FileStorage } from './storage.ts';
 import { paletteFor, systemPrefersDark, type Palette } from './theme.ts';
@@ -36,7 +38,7 @@ export interface Screen {
   onQuit?(): void;
 }
 
-export interface AppOptions {
+export interface AppOptions extends SyncOptions {
   storage: FileStorage;
   version: string;
   input: NodeJS.ReadStream;
@@ -56,6 +58,10 @@ export class App {
   prefs: UserPreferences;
   run: Run | null = null;
   screen: Screen;
+  syncStatus = '';
+  syncBusy = false;
+  private syncPending = false;
+  private readonly syncOptions: SyncOptions;
 
   private readonly input: NodeJS.ReadStream;
   private readonly output: NodeJS.WriteStream;
@@ -73,7 +79,8 @@ export class App {
     this.requestFrame();
   };
 
-  constructor({ storage, version, input, output, theme }: AppOptions) {
+  constructor({ storage, version, input, output, theme, fetchImpl }: AppOptions) {
+    this.syncOptions = { fetchImpl };
     this.storage = storage;
     this.version = version;
     this.input = input;
@@ -95,6 +102,7 @@ export class App {
     this.input.on('data', this.onData);
     this.input.resume();
     this.output.on('resize', this.onResize);
+    this.autoSync();
     this.requestFrame();
   }
 
@@ -234,6 +242,46 @@ export class App {
     this.show(this.launcher);
   }
 
+  openSync(): void {
+    this.show(new SyncScreen(this));
+  }
+
+  private autoSync(): void {
+    if (!this.prefs.syncEnabled || !loadPreferences(this.storage).syncEnabled || !canSyncLicense(loadLicense(this.storage))) return;
+    if (this.syncBusy) this.syncPending = true;
+    else void this.runSync('sync');
+  }
+
+  async runSync(action: 'activate' | 'sync' | 'deactivate', key = ''): Promise<void> {
+    if (this.syncBusy) return;
+    this.syncBusy = true;
+    this.syncStatus = { activate: 'Activating…', sync: 'Syncing…', deactivate: 'Deactivating…' }[action];
+    this.requestFrame();
+    try {
+      if (action === 'deactivate') {
+        const result = await deactivateLicense(this.storage, this.syncOptions);
+        this.syncStatus = result.ok ? 'Deactivated · device slot released' : result.error;
+      } else if (action === 'activate') {
+        const result = await activateLicense(this.storage, key, undefined, this.syncOptions);
+        this.syncStatus = !result.ok ? result.error : result.sync.ok
+          ? `Activated · ${sessionCount(result.sync.total)} synced` : 'Activated · ' + result.sync.error;
+      } else {
+        const result = await syncNow(this.storage, this.syncOptions);
+        this.syncStatus = result.ok ? `${sessionCount(result.total)} synced · ${result.added} added` : result.error;
+      }
+    } catch {
+      this.syncStatus = 'Could not complete request. Try again.';
+    } finally {
+      if (action !== 'sync') this.prefs = loadPreferences(this.storage);
+      this.syncBusy = false;
+      this.requestFrame();
+      if (this.syncPending) {
+        this.syncPending = false;
+        this.autoSync();
+      }
+    }
+  }
+
   openZen(): void {
     this.show(new ZenScreen(this));
   }
@@ -307,6 +355,7 @@ export class App {
   recordRun(run: Run, readinessAfter: number | null): { record: SessionRecord; sessions: SessionRecord[] } {
     const record = toRecord(run, readinessAfter, 'keyboard', { nowIso: () => new Date().toISOString() });
     const sessions = appendSession(this.storage, record);
+    this.autoSync();
     if (this.run === run) this.run = null;
     return { record, sessions };
   }

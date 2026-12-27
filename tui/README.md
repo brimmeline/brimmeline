@@ -3,7 +3,7 @@
 An ANSI TUI companion to [brimmeline.com](https://brimmeline.com). It uses the **same engine**
 (`app/src/core/`) for the eight exercises, all six routines, the session runner, optional
 before-and-after reaction time, and v2 session backups. The CLI has no third-party runtime
-dependencies or network access.
+dependencies and works offline by default. Polar activation and cross-device session sync are optional.
 
 ## Install
 
@@ -57,6 +57,10 @@ To put `brimmeline` on your `PATH`, symlink the built file, e.g.
 | `brimmeline --plate-demo [=0..4 \| scatter \| n,m]` | Settle a plate off-screen, print it as Braille with stats, and exit (good CI smoke test; colour only on a TTY) |
 | `brimmeline --export > backup.json` | Write every session as a web-app–compatible v2 backup |
 | `brimmeline --import backup.json` | Merge a backup exported from the web app (by session id) |
+| `brimmeline --activate [KEY]` | Activate this device, turn on auto-sync and merge sessions |
+| `brimmeline --sync` | Sync once, including when auto-sync is off |
+| `brimmeline --sync-status` | Read the masked license, auto-sync setting and local session count offline |
+| `brimmeline --deactivate` | Release the Polar device slot and disable sync |
 | `--data-dir DIR` | Use another data directory |
 | `--light` / `--dark` | Start in Daylight or Night |
 | `--no-color` / `NO_COLOR=1` | Plain plate demo output |
@@ -73,11 +77,14 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 
 - **Layout presets (`1–4`):** QWERTY, Colemak, Dvorak, and Numpad grid, or remap the Spatial grid
   (9 keys), Left / Right (2 keys), and Choices (4 keys) individually (`G`, `L`, `C`), or reset (`R`).
-- **Readline shortcuts:** `Ctrl+P/N/B/F` navigate lists, tabs, and grids. Inside text-input drills,
-  `Ctrl+A/E`, `Ctrl+B/F`, `Ctrl+U/K/W`, and `Alt+B/F` edit around the cursor (`Ctrl+F` moves right
-  during active text input and keeps Finish Early everywhere else).
-- **Vim navigation (`V`):** Opt-in `h/j/k/l` navigation across lists, tabs, Finish/History, and
-  Spatial grid. When enabled, use **Shift+H** for History and **Shift+K** to kick the plate.
+- **Vim navigation (`V`):** On by default. Use `h/j/k/l` for left/down/up/right where available.
+  With Vim off, **K** kicks the plate and **H** toggles Zen keys without Shift.
+- **Readline navigation:** In menus, `Ctrl+P/N` moves up/down, `Ctrl+B/F` moves left/right,
+  and `Ctrl+A/E` jumps to the first/last item.
+- **Readline text editing:** `Ctrl+A/E` moves to the start/end, `Ctrl+B/F` moves one character
+  left/right, and `Alt+B/F` moves one word left/right. `Ctrl+U` erases to the start, `Ctrl+K`
+  erases to the end, and `Ctrl+W` erases the previous word. During active text input,
+  `Ctrl+F` moves right instead of finishing early.
 
 ### Launcher
 
@@ -93,10 +100,11 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 | R | Run the custom sequence |
 | ? | Show or hide the launcher keys |
 | B | Toggle before/after reaction time |
-| H | Open saved sessions, the reaction chart and routine stats |
+| U | Open Sync & license |
+| Y | Open saved sessions, the reaction chart and routine stats |
 | Z | Plate-only Zen mode |
 | [ ] | Previous or next plate mode (presets 0–4, then Scatter) |
-| K | Kick the plate |
+| Shift+K | Kick the plate |
 | T | Night ⇄ Daylight |
 | Q / Esc | Quit |
 
@@ -109,8 +117,8 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 | ← → | n, the number of nodal diameters (1–12) |
 | ↑ ↓ | m, the number of nodal rings (1–5) |
 | [ ] | Cycle presets and Scatter |
-| K / Space / Enter | Kick |
-| H | Hide or show the key bar |
+| Shift+K / Space / Enter | Kick |
+| Shift+H | Hide or show the key bar |
 | Z / Q / Esc | Back to the launcher |
 
 ### In every drill
@@ -151,12 +159,39 @@ If the results don't all fit, press **↑/↓** to review them or **Home/End** t
 end. Narrow windows show compact results; wider windows keep the score cards. Review works before
 and after saving. Press **1–5** to rate and save, or **Enter** to save without rating.
 
-### Session history (H)
+### Session history (Y)
 
-Press **H** from the launcher. **Sessions** shows saved results, newest first, including exercise
+Press **Y** from the launcher or saved Finish screen. **Sessions** shows saved results, newest first, including exercise
 metrics and readiness ratings. Use **↑/↓** or **PgUp/PgDn** to browse. Use **←/→** to switch to
 **Reaction** for the latest valid before/after comparisons, or **Routines** for run counts and
-median changes. **Esc** returns to the launcher. With **--data-dir DIR**, History uses that folder.
+median changes. **Y** or **Esc** returns to the launcher. With **--data-dir DIR**, History uses that folder.
+
+## Optional Polar license and session sync
+
+**Offline by default.** You can use the exercises, view history, and import or export sessions
+without a license. Opening **U** from the launcher or running `--sync-status` makes no request.
+
+To connect this device, press **U**, paste your Polar key into the masked field and press **Enter**.
+Activation sends the key and a device label containing your hostname. It enables auto-sync and
+immediately merges local sessions with sessions from browsers and phones using the same key.
+Each sync sends the key, activation ID and local v2 session records to Brimmeline. Sessions merge
+by ID. Your preferences stay local.
+
+- **S** syncs once. **O** or **Space** toggles automatic sync. With an active license and auto-sync
+  on, the TUI syncs in the background at startup and after each saved session.
+- **D** twice releases this device's Polar slot and disables sync. Local history stays intact.
+  **Esc** returns to the launcher.
+- If a request fails, check the status under **U** and retry with **S** when online.
+  If activation succeeded but the first sync failed, the device is already activated.
+
+For scripts, set `BRIMMELINE_LICENSE_KEY` and run `brimmeline --activate`. Setting the variable
+alone does nothing. Both `--activate KEY` and `--activate=KEY` work, but command arguments may
+appear in shell history or process listings. Prefer **U** for interactive use.
+
+Requests use Node's built-in fetch and default to `https://brimmeline.com`. Only set
+`BRIMMELINE_SYNC_URL` to a trusted HTTPS origin or a local development server on
+`http://localhost` or `http://127.0.0.1` (optional port). That service receives the credentials
+and session data. Redirects are rejected.
 
 ## Your data
 
@@ -166,6 +201,8 @@ Sessions and preferences live in `~/.config/brimmeline/` (or `$XDG_CONFIG_HOME/b
 - `sessions.json` has the same text the web app keeps under `localStorage["dialled.sessions"]`, which
   is `exportSessionsJson()`: `{ "schemaVersion": 2, "sessions": [SessionRecord, …] }`. It **is** a
   web-app backup. Import it in the browser, or drop a browser backup here (or use `--import`).
+- `license.json` stores the active key in plain text and the Polar activation ID. Keep it private.
+  The session export excludes it. Deactivation clears the credentials.
 - `preferences.json` holds the web app's `UserPreferences`, normalized by the same core code.
 
 Writes are atomic (temp file + rename), with mode `0600` in a `0700` directory.

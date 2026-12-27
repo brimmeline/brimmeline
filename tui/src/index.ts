@@ -7,8 +7,9 @@ import pkg from '../package.json' with { type: 'json' };
 import { Canvas, canvasToString } from './ansi.ts';
 import { App } from './app.ts';
 import { drawPlate, PlateSim, SETTLE_MS } from './braillePlate.ts';
-import { exportSessionsJson, importSessionsJson, loadSessions, SESSIONS_STORAGE_KEY } from './core.ts';
+import { exportSessionsJson, loadLicense, loadPreferences, importSessionsJson, loadSessions, SESSIONS_STORAGE_KEY } from './core.ts';
 import { defaultDataDir, FileStorage } from './storage.ts';
+import { activateLicense, canSyncLicense, deactivateLicense, maskedKey, sessionCount, syncNow } from './sync.ts';
 import { DAYLIGHT, NIGHT } from './theme.ts';
 
 const VERSION: string = pkg.version;
@@ -21,11 +22,15 @@ Usage
              [=0..4|scatter|n,m]   choose a preset, scatter, or a custom (n, m) mode
   brimmeline --export        print all sessions as a v2 backup JSON (web-app compatible)
   brimmeline --import FILE   merge a web-app backup JSON into local history
+  brimmeline --activate [KEY] activate Polar and sync (defaults to BRIMMELINE_LICENSE_KEY)
+  brimmeline --sync          merge sessions now, even with auto-sync off
+  brimmeline --sync-status   show local license, auto-sync and session count offline
+  brimmeline --deactivate    release this device and turn off sync
   brimmeline --version       print the version
   brimmeline --help          this help
 
 Options
-  --data-dir DIR             where sessions.json / preferences.json live
+  --data-dir DIR             where sessions, preferences and license live
                              (default: $BRIMMELINE_HOME, $XDG_CONFIG_HOME/brimmeline or ~/.config/brimmeline)
   --light / --dark           start in Daylight or Night (T toggles at any time)
   --no-color                 plate demo without ANSI colour (also NO_COLOR=1)
@@ -34,12 +39,21 @@ Launcher keys
   ←→ switch Exercises / Routines · ↑↓ select · Enter / Space start selection
   1-8 start an exercise · 1-6 start a routine (in Routines)
   A add to sequence · ⌫ remove last · R run sequence · ? show keys
-  B before/after reaction time · H history · Z plate-only mode · [ ] plate mode · K kick
+  B before/after reaction time · Y history · Z plate-only mode · [ ] plate mode · Shift+K kick
+  U sync & license (offline by default)
+  ? then C keyboard settings · V toggles Vim h/j/k/l (on by default)
   T theme · Q / Esc / Ctrl+C quit
+
+Readline navigation: Ctrl+P/N up/down · Ctrl+B/F left/right · Ctrl+A/E first/last
+Text editing: Ctrl+A/E start/end · Ctrl+B/F character · Alt+B/F word
+  Ctrl+U erase to start · Ctrl+K erase to end · Ctrl+W erase previous word
+  While editing text, Ctrl+F moves right.
 
 In a drill: Tab next · Ctrl+F I'm ready (skip the rest) · Enter continue when done · Esc Esc leave`;
 
 interface Args {
+  action?: '--activate' | '--sync' | '--sync-status' | '--deactivate';
+  key?: string;
   help: boolean;
   version: boolean;
   plateDemo: string | null;
@@ -66,6 +80,14 @@ export function parseArgs(argv: readonly string[]): Args {
         args.plateDemo = inline ?? (next && !next.startsWith('-') ? (i++, next) : '0');
         break;
       }
+      case '--activate': case '--sync': case '--sync-status': case '--deactivate':
+        if (args.action) throw new Error('Choose one license or sync command.');
+        args.action = flag;
+        if (flag === '--activate') {
+          const next = argv[i + 1];
+          args.key = inline ?? (next && !next.startsWith('-') ? argv[++i] : process.env.BRIMMELINE_LICENSE_KEY);
+        }
+        break;
       case '--export': args.exportJson = true; break;
       case '--import': args.importFile = inline ?? argv[++i] ?? null; break;
       case '--data-dir': args.dataDir = inline ?? argv[++i] ?? null; break;
@@ -73,7 +95,7 @@ export function parseArgs(argv: readonly string[]): Args {
       case '--dark': args.theme = 'dark'; break;
       case '--no-color': args.color = false; break;
       default:
-        throw new Error(`Unknown option: ${arg}\nRun brimmeline --help for usage.`);
+        throw new Error(`Unknown option.\nRun brimmeline --help for usage.`);
     }
   }
   return args;
@@ -104,7 +126,43 @@ function plateDemo(spec: string, color: boolean, theme: 'dark' | 'light'): strin
   ].join('\n');
 }
 
-export function main(argv: readonly string[] = process.argv.slice(2)): void {
+async function licenseCommand(storage: FileStorage, args: Args): Promise<void> {
+  const fail = (message: string) => {
+    process.stderr.write(message + '\n');
+    process.exitCode = 1;
+  };
+  switch (args.action) {
+    case '--sync-status': {
+      const license = loadLicense(storage);
+      const active = canSyncLicense(license);
+      const enabled = active && loadPreferences(storage).syncEnabled;
+      console.log(`License: ${active ? maskedKey(license) : 'locked'} · Auto-sync: ${enabled ? 'On' : 'Off'} · ${sessionCount(loadSessions(storage).length, true)}`);
+      break;
+    }
+    case '--activate': {
+      if (!args.key) return fail('Provide a key or set BRIMMELINE_LICENSE_KEY.');
+      const result = await activateLicense(storage, args.key);
+      if (!result.ok) return fail(result.error);
+      console.log(`Activated ${result.keyMask} · ${sessionCount(loadSessions(storage).length, true)}`);
+      if (!result.sync.ok) return fail('Initial sync failed. ' + result.sync.error);
+      break;
+    }
+    case '--sync': {
+      const result = await syncNow(storage);
+      if (!result.ok) return fail(result.error);
+      console.log(`${sessionCount(result.total)} synced · ${result.added} added`);
+      break;
+    }
+    case '--deactivate': {
+      const result = await deactivateLicense(storage);
+      if (!result.ok) return fail(result.error);
+      console.log('Deactivated · device slot released · auto-sync off');
+      break;
+    }
+  }
+}
+
+export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   let args: Args;
   try {
     args = parseArgs(argv);
@@ -126,6 +184,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   }
 
   const storage = new FileStorage(args.dataDir ?? defaultDataDir());
+  if (args.action) return licenseCommand(storage, args);
   if (args.exportJson) return void process.stdout.write(exportSessionsJson(storage) + '\n');
   if (args.importFile) {
     try {
@@ -160,4 +219,4 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   app.start();
 }
 
-main();
+await main();

@@ -61,7 +61,7 @@ export class HistoryScreen implements Screen {
 
   key(k: Key): void {
     k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav);
-    if (k.name === 'escape' || isChar(k, 'h', 'q') || k.name === 'enter') return this.app.openLauncher();
+    if (k.name === 'escape' || isChar(k, 'y', 'q') || k.name === 'enter') return this.app.openLauncher();
     if (k.name === 'left') this.tab = (this.tab + tabs.length - 1) % tabs.length;
     if (k.name === 'right') this.tab = (this.tab + 1) % tabs.length;
     if (this.tab !== 0) return;

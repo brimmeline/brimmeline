@@ -52,7 +52,7 @@ export const DEFAULT_KEYBINDINGS: Readonly<KeybindingPreferences> = {
   spatialGrid: KEY_LAYOUT_PRESETS[0].spatialGrid,
   leftRight: KEY_LAYOUT_PRESETS[0].leftRight,
   choices: KEY_LAYOUT_PRESETS[0].choices,
-  vimNav: false,
+  vimNav: true,
 };
 
 function normalizeSingleKey(raw: unknown): string | null {
@@ -106,7 +106,7 @@ export function normalizeKeybindings(value: unknown): KeybindingPreferences {
     spatialGrid: (spatial ?? DEFAULT_KEYBINDINGS.spatialGrid) as KeybindingPreferences['spatialGrid'],
     leftRight: (leftRight ?? DEFAULT_KEYBINDINGS.leftRight) as KeybindingPreferences['leftRight'],
     choices: (choices ?? DEFAULT_KEYBINDINGS.choices) as KeybindingPreferences['choices'],
-    vimNav: rec.vimNav === true,
+    vimNav: typeof rec.vimNav === 'boolean' ? rec.vimNav : DEFAULT_KEYBINDINGS.vimNav,
   };
 }
 
@@ -123,7 +123,7 @@ export function isDefaultSpatialGrid(spatialGrid: readonly string[]): boolean {
 }
 
 export function isDefaultKeybindings(kb: KeybindingPreferences): boolean {
-  return !kb.vimNav
+  return kb.vimNav === DEFAULT_KEYBINDINGS.vimNav
     && sameKeys(kb.spatialGrid, DEFAULT_KEYBINDINGS.spatialGrid)
     && sameKeys(kb.leftRight, DEFAULT_KEYBINDINGS.leftRight)
     && sameKeys(kb.choices, DEFAULT_KEYBINDINGS.choices);
