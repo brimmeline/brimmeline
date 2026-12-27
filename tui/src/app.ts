@@ -27,6 +27,7 @@ import { paletteFor, systemPrefersDark, type Palette } from './theme.ts';
 export interface Screen {
   /** When true, letters are text input, so single-letter globals (T) stay off. */
   readonly textInput?: boolean;
+  readonly capturesT?: boolean;
   render(c: Canvas, now: number): void;
   key(k: Key, now: number): void;
   /** Milliseconds until this screen next needs a frame, or null when static. */
@@ -199,7 +200,7 @@ export class App {
         this.quit();
         return;
       }
-      if (isCtrl(k, 't') || (!this.screen.textInput && k.name === 'char' && !k.ctrl && !k.alt && k.ch === 't')) {
+      if (isCtrl(k, 't') || (!this.screen.textInput && !this.screen.capturesT && k.name === 'char' && !k.ctrl && !k.alt && k.ch === 't')) {
         this.toggleTheme();
         continue;
       }

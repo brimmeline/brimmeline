@@ -1,10 +1,11 @@
+import { line, lineEdit } from '../lineEdit.ts';
 import { BOLD, type Canvas, truncate } from '../ansi.ts';
 import {
   BABBLE_GRACE_MS, babbleRoundCadence, babbleRoundThreeText, createBabbleBurstState,
   startBabbleBurst, startNextBabbleRound, submitBabbleEntry, summarizeBabbleBurst, tickBabbleBurst,
   type BabbleBurstState, type DrillSummary,
 } from '../core.ts';
-import { isCtrl, isPrintable, type Key } from '../input.ts';
+import { isPrintable, type Key } from '../input.ts';
 import { clock, type Hint, progress, type Rect } from '../ui.ts';
 import { DrillScreen } from './drillBase.ts';
 
@@ -15,8 +16,7 @@ export class BabbleBurstDrill extends DrillScreen {
   readonly textInput = true;
   // Supplying the RNG bypasses the browser's prompt history.
   private state = createBabbleBurstState(false, Math.random);
-  private draft: string[] = [];
-  private cursor = 0;
+  private field = line();
   private scroll = 0;
   private maxScroll = 0;
 
@@ -34,12 +34,11 @@ export class BabbleBurstDrill extends DrillScreen {
   }
 
   private clearDraft(): void {
-    this.draft = [];
-    this.cursor = 0;
+    this.field = line();
   }
 
   update(now: number): void {
-    if (!this.isInterlude) this.transition(tickBabbleBurst(this.state, now, this.draft.join('')));
+    if (!this.isInterlude) this.transition(tickBabbleBurst(this.state, now, this.field.chars.join('')));
   }
 
   protected override get isInterlude(): boolean { return this.state.phase === 'beat'; }
@@ -64,7 +63,7 @@ export class BabbleBurstDrill extends DrillScreen {
   }
 
   keyHints(): Hint[] {
-    return [['Enter', 'add'], ['← →', 'edit'], ['Ctrl+U', 'clear']];
+    return [['Enter', 'add'], ['← →', 'edit'], ['Ctrl+U', 'erase left']];
   }
 
   handle(k: Key, now: number): boolean {
@@ -77,19 +76,13 @@ export class BabbleBurstDrill extends DrillScreen {
     }
     if (isPrintable(k) && !/\p{Cc}/u.test(k.ch)) {
       this.state = startBabbleBurst(s, now);
-      if (s.phase !== 'idle' || k.ch !== ' ') this.draft.splice(this.cursor++, 0, k.ch);
-    } else if (k.name === 'enter') {
-      const text = this.draft.join('');
+      if (s.phase === 'idle' && k.ch === ' ') return true;
+    }
+    if (k.name === 'enter') {
+      const text = this.field.chars.join('');
       if (text.trim()) this.transition(submitBabbleEntry(s, text, now));
       this.clearDraft();
-    } else if (k.name === 'left') this.cursor = Math.max(0, this.cursor - 1);
-    else if (k.name === 'right') this.cursor = Math.min(this.draft.length, this.cursor + 1);
-    else if (k.name === 'home' || isCtrl(k, 'a')) this.cursor = 0;
-    else if (k.name === 'end' || isCtrl(k, 'e')) this.cursor = this.draft.length;
-    else if (k.name === 'backspace' && this.cursor) this.draft.splice(--this.cursor, 1);
-    else if (k.name === 'delete') this.draft.splice(this.cursor, 1);
-    else if (isCtrl(k, 'u')) this.clearDraft();
-    else return false;
+    } else return lineEdit(this.field, k);
     return true;
   }
 
@@ -137,11 +130,11 @@ export class BabbleBurstDrill extends DrillScreen {
       return;
     }
 
-    const offset = Math.max(0, this.cursor - (w - 6));
+    const offset = Math.max(0, this.field.cursor - (w - 6));
     c.fill(x, y + 6, w, 1, ' ', { bg: p.surface2 });
     c.text(x + 1, y + 6, offset ? '…' : '›', { fg: p.accent });
-    c.text(x + 3, y + 6, this.draft.slice(offset, offset + w - 4).join(''), { fg: p.ink });
-    c.set(x + 3 + this.cursor - offset, y + 6, this.draft[this.cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
+    c.text(x + 3, y + 6, this.field.chars.slice(offset, offset + w - 4).join(''), { fg: p.ink });
+    c.set(x + 3 + this.field.cursor - offset, y + 6, this.field.chars[this.field.cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
     const linked = round === 1 && last?.linked;
     const cue = s.phase === 'idle' ? `Type or press Space to start · 3 × ${s.roundMs / 1000} seconds`
       : s.phase === 'grace' ? `Finish this entry · Enter adds it to round ${round + 1}`

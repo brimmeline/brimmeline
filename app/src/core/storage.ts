@@ -2,6 +2,7 @@ import { isActiveDrillId, isDrillId, ROUTINES } from './catalog';
 import { MATH_DIFFICULTIES } from './mentalMath';
 import { clampReadingWpm, DEFAULT_READING_WPM } from './reading';
 import { isIsoDay } from './isoDay';
+import { isDefaultKeybindings, normalizeKeybindings } from './keybindings';
 import type {
   AppTheme, DrillSummary, InputMethod, LicenseState, ProbeSummary, RoutineId, SessionRecord, ThemePreference, UserPreferences,
 } from './types';
@@ -171,6 +172,7 @@ function normalizePreferences(value: unknown): UserPreferences {
   if (!isRecord(value) || value.schemaVersion !== 1) return { ...defaults };
   const savedPlan: unknown[] = Array.isArray(value.lastCustomDrills) ? Array.from(value.lastCustomDrills) : [];
   const activePlan = savedPlan.every(isDrillId) ? savedPlan.filter(isActiveDrillId) : [];
+  const keybindings = value.keybindings !== undefined ? normalizeKeybindings(value.keybindings) : null;
   return {
     schemaVersion: 1,
     theme: value.theme === 'dark' || value.theme === 'light' ? value.theme : defaults.theme,
@@ -194,6 +196,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     ...(typeof value.customArticleText === 'string' && typeof value.customArticleTitle === 'string' && value.customArticleTitle.trim()
       ? { customArticleTitle: value.customArticleTitle.trim().slice(0, 160) }
       : {}),
+    ...(keybindings && !isDefaultKeybindings(keybindings) ? { keybindings } : {}),
   };
 }
 

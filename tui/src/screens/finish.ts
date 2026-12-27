@@ -1,10 +1,11 @@
 import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
 import {
+  resolveKeybindings,
   buildDumbbellSeries, computeExercisePerformance, describeRunPlan, DRILLS, evaluateMeasuredPair, SESSIONS_STORAGE_KEY, toRecord,
   type Run, type SessionRecord,
 } from '../core.ts';
-import { isChar, type Key } from '../input.ts';
+import { navigationKey, isChar, type Key } from '../input.ts';
 import { dumbbell, type DumbbellRow, footer, header, type Hint, keycap, secondsLabel, section } from '../ui.ts';
 import { readinessScale } from './readiness.ts';
 
@@ -49,6 +50,11 @@ export class FinishScreen implements Screen {
   }
 
   key(k: Key): void {
+    const horizontal = k.ctrl;
+    k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav && (k.ch === 'j' || k.ch === 'k'));
+    // Results scroll in whole rows, including when several cards fit across.
+    if (horizontal && k.name === 'left') k = { ...k, name: 'up' };
+    if (horizontal && k.name === 'right') k = { ...k, name: 'down' };
     if (k.name === 'up' || k.name === 'down' || k.name === 'home' || k.name === 'end') {
       if (k.name === 'home') this.resultOffset = 0;
       else if (k.name === 'end') this.resultOffset = this.lastOffset;

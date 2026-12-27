@@ -394,3 +394,100 @@ test('Running count flashes distinct deltas, clears both counters, and finishes 
   assert.equal(summary.durationSec, 75);
   assert.equal(summary.metrics?.accuracy, 1);
 });
+
+test('launcher readline navigation and opt-in Vim shortcuts preserve uppercase History', t => {
+  const app = terminal(t);
+  press(app, '\x01\x0e\x0e\x10');
+  assert.match(render(app), /▸\s+2\s/);
+  press(app, '\x06');
+  assert.match(render(app), /Before a call/);
+  press(app, '\x02\x05');
+  assert.match(render(app), /▸\s+8\s/);
+  press(app, '?cv');
+  press(app, '\x1b\x1b');
+  press(app, '\x01jjk');
+  assert.match(render(app), /▸\s+2\s/);
+  press(app, 'l');
+  assert.match(render(app), /Before a call/);
+  press(app, 'h');
+  assert.match(render(app), /▸\s+2\s/);
+  press(app, 'H');
+  assert.equal(app.screen.constructor.name, 'HistoryScreen');
+  press(app, 'hl');
+  assert.equal(app.screen.constructor.name, 'HistoryScreen');
+});
+
+test('compact keyboard settings validate custom groups, apply presets and reset', t => {
+  const app = terminal(t);
+  press(app, '?');
+  assert.match(render(app), /Customize keys/);
+  press(app, 'c4v');
+  assert.match(render(app), /789\/456\/123/);
+  assert.match(render(app), /Esc  Back/);
+  press(app, 'laA\r');
+  assert.match(render(app), /Invalid keys/);
+  press(app, '\x15tn\rchasd\rg123456789\r');
+  assert.deepEqual(app.prefs.keybindings?.leftRight, ['T', 'N']);
+  assert.equal(app.prefs.keybindings?.choices.join(''), 'HASD');
+  assert.equal(app.prefs.keybindings?.spatialGrid.join(''), '123456789');
+  press(app, '3');
+  assert.equal(app.prefs.keybindings?.vimNav, true);
+  assert.equal(app.prefs.keybindings?.choices.join(''), 'HTNS');
+  press(app, 'r');
+  assert.equal(app.prefs.keybindings?.vimNav, false);
+  assert.match(render(app), /QWE\/ASD\/ZXC/);
+});
+
+test('Spatial grid gives bound keys priority over Vim motion and preserves Ctrl+F', t => {
+  const app = terminal(t);
+  press(app, '?cvgj23456789\r');
+  app.startRun(['spatial-grid']);
+  press(app, ' ', 1000);
+  assert.match(render(app, 2000), /J23\/456\/789/);
+  const grid = app.screen as unknown as { focus: number };
+  press(app, 'hk', 2001);
+  assert.equal(grid.focus, 0);
+  press(app, 'l\x0e', 2002);
+  assert.equal(grid.focus, 4);
+  press(app, 'j', 2003);
+  assert.equal(grid.focus, 0);
+  press(app, '\x06', 2004);
+  assert.equal(currentStage(app.run!).kind, 'finish');
+});
+
+test('Probe displays and accepts customized left and right keys', t => {
+  const app = terminal(t);
+  press(app, '?cluv\r');
+  app.savePrefs({ measureBeforeAfter: true });
+  app.startRun(['velocity-rush', 'running-count']);
+  app.setReadinessBefore(3);
+  assert.match(render(app), /Press U when L[\s\S]*Press V when R/);
+  press(app, ' f', 1000);
+  assert.match(render(app, 1000), /practice 1 of 3/);
+  press(app, 'u', 1010);
+  assert.match(render(app, 1010), /practice 2 of 3/);
+  press(app, 'v', 1020);
+  assert.match(render(app, 1020), /practice 3 of 3/);
+});
+
+test('Ctrl+F moves within active text instead of finishing the run', t => {
+  const app = terminal(t);
+  app.startRun(['babble-burst']);
+  press(app, 'ac\x01\x06b');
+  assert.match(render(app), /abc/);
+});
+
+test('Colemak E chooses a revealed arithmetic answer and direct entry supports cursor motion', t => {
+  t.mock.method(Math, 'random', () => 123 / 2 ** 32);
+  const app = terminal(t);
+  press(app, '?c2');
+  app.startRun(['velocity-rush']);
+  press(app, ' ', 1000);
+  press(app, ' ', 1900);
+  assert.match(render(app, 1900), /N E I/);
+  press(app, 'e', 2100);
+  assert.notEqual(app.prefs.velocityInputMode, 'direct');
+  press(app, 'e', 2500);
+  press(app, '-13\x01\x06\x062', 2600);
+  assert.match(render(app, 2600), /-123/);
+});

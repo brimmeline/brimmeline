@@ -1,18 +1,25 @@
+import { line, lineEdit } from '../lineEdit.ts';
 import { BOLD, type Canvas, textWidth } from '../ansi.ts';
 import {
+  resolveKeybindings,
   answerQuickConnections, connectionItem, CONNECTIONS_SPRINT_MS, createQuickConnectionsState,
   revealConnection, startConnectionPhase, startQuickConnections, summarizeQuickConnections, tickQuickConnections,
 } from '../core.ts';
-import { isChar, isPrintable, type Key } from '../input.ts';
+import { bindingIndex, isChar, type Key } from '../input.ts';
 import { clock, type Hint, type Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
 
 export class QuickConnectionsDrill extends DrillScreen {
+  private get kb() { return resolveKeybindings(this.app.prefs); }
   readonly drillId = 'quick-connections' as const;
+  protected override get editing(): boolean {
+    return super.editing && this.state.phase !== 'idle' && !this.state.revealed;
+  }
   readonly textInput = true;
   private state = createQuickConnectionsState(false, Math.random);
   private readonly repeats = new RepeatFilter();
-  private buffer = '';
+  private field = line();
+  private get buffer(): string { return this.field.chars.join(''); }
   private invalid = false;
 
   finished(): boolean { return this.state.phase === 'done'; }
@@ -21,7 +28,7 @@ export class QuickConnectionsDrill extends DrillScreen {
 
   private setState(next: typeof this.state): void {
     if (next.phase !== this.state.phase || next.index !== this.state.index) {
-      this.buffer = '';
+      this.field = line();
       this.invalid = false;
     }
     this.state = next;
@@ -53,7 +60,7 @@ export class QuickConnectionsDrill extends DrillScreen {
     const s = this.state;
     if (s.phase === 'idle') return [['Space', 'begin']];
     if (s.phase === 'open') return s.revealed
-      ? [['J', 'got it'], ['K', 'missed it']]
+      ? [[this.kb.choices[0], 'got it'], [this.kb.choices[1], 'missed it']]
       : [['Enter', 'reveal answer'], ['⌫', 'erase']];
     return [['1–3', 'fill'], ['Enter', 'submit'], ['⌫', 'erase']];
   }
@@ -69,8 +76,9 @@ export class QuickConnectionsDrill extends DrillScreen {
     const item = connectionItem(s);
     if (!item) return false;
     if (s.revealed) {
-      if (repeat || !isChar(k, 'j', 'k')) return false;
-      this.setState(answerQuickConnections(s, item, isChar(k, 'j'), now));
+      const choice = bindingIndex(k, this.kb.choices.slice(0, 2));
+      if (repeat || choice < 0) return false;
+      this.setState(answerQuickConnections(s, item, choice === 0, now));
       return true;
     }
 
@@ -86,11 +94,10 @@ export class QuickConnectionsDrill extends DrillScreen {
       }
       return true;
     }
-    if (k.name === 'backspace') this.buffer = [...this.buffer].slice(0, -1).join('');
-    else if (s.phase !== 'open' && isChar(k, '1', '2', '3')) this.buffer = item.choices[Number(k.ch) - 1];
-    else if (isPrintable(k) && /^[\p{L}'’ .-]$/u.test(k.ch) && textWidth(this.buffer + k.ch) <= 48) {
-      if (k.ch !== ' ' || (this.buffer && !this.buffer.endsWith(' '))) this.buffer += k.ch;
-    } else return false;
+    if (s.phase !== 'open' && isChar(k, '1', '2', '3')) {
+      this.field = line(item.choices[Number(k.ch) - 1]);
+    } else if (!lineEdit(this.field, k, next =>
+      /^[\p{L}'’ .-]+$/u.test(next) && !/^ |  /u.test(next) && textWidth(next) <= 48)) return false;
     this.invalid = false;
     return true;
   }
@@ -147,8 +154,9 @@ export class QuickConnectionsDrill extends DrillScreen {
     line(5, open ? 'Type your link or think it through, then reveal.' :
       item.choices.map((word, i) => `${i + 1} ${word}`).join('    '));
     c.fill(x, y + 6, w, 1, ' ', { bg: p.surface2 });
-    const end = c.text(x + 1, y + 6, `› ${this.buffer}`, { fg: p.ink, attr: BOLD });
-    c.set(end, y + 6, '▌', { fg: p.accent });
+    c.text(x + 1, y + 6, `› ${this.buffer}`, { fg: p.ink, attr: BOLD });
+    const { chars, cursor } = this.field;
+    c.set(x + 3 + textWidth(chars.slice(0, cursor).join('')), y + 6, chars[cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
     if (open) return;
     if (this.invalid) line(7, 'Enter one of the three choices.', p.danger);
     else if (now - s.itemAtMs < 900) line(7, s.feedback, s.streak ? p.accent : p.danger);

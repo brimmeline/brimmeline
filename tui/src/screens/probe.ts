@@ -1,21 +1,24 @@
 import { BOLD, type Canvas } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
 import {
+  resolveKeybindings,
   createProbeState, presentProbeStimulus, respondProbe, startProbe, summarizeProbe, tickProbe,
   type ProbeState, type ProbeSummary, type ProbeTrialResult,
 } from '../core.ts';
-import { isChar, type Key } from '../input.ts';
+import { bindingIndex, isChar, type Key } from '../input.ts';
 import { BIG_GLYPH_SIZE, bigGlyph, footer, header, type Hint, keycap } from '../ui.ts';
 
 const TIMEOUT_MS = 1_500;
 const FEEDBACK_MS = 450;
 
 /**
- * Optional 2-choice reaction probe (F = left / L, J = right / R), run before and
+ * Optional 2-choice reaction probe, run before and
  * after the drills. Timing uses one monotonic clock (performance.now) for the
  * stimulus onset and every response, as core/probe.ts requires.
  */
 export class ProbeScreen implements Screen {
+  get capturesT(): boolean { return this.kb.leftRight.includes('T'); }
+  private get kb() { return resolveKeybindings(this.app.prefs); }
   private readonly app: App;
   private readonly kind: 'probe-before' | 'probe-after';
   private state: ProbeState | null = null;
@@ -62,12 +65,13 @@ export class ProbeScreen implements Screen {
       if (k.name === 'enter' || isChar(k, ' ')) this.app.completeProbe(this.summary);
       return;
     }
-    if (isChar(k, 's')) return this.app.completeProbe(null);
+    const index = bindingIndex(k, this.kb.leftRight);
+    if (index < 0 && (isChar(k, 's') || (this.kb.leftRight.includes('S') && k.name === 'backspace'))) return this.app.completeProbe(null);
     if (s.phase === 'paused' && isChar(k, ' ')) {
       this.state = startProbe(s, now);
       return;
     }
-    const side = isChar(k, 'f') ? 'left' : isChar(k, 'j') ? 'right' : null;
+    const side = index === 0 ? 'left' : index === 1 ? 'right' : null;
     if (!side) return;
     this.sync(now);
     const before = this.state!.results.length;
@@ -90,18 +94,20 @@ export class ProbeScreen implements Screen {
       : state.phase === 'finished' ? 'complete'
         : spec?.isPractice ? `practice ${trial + 1} of 3` : `trial ${trial - 2} of 12`;
     header(c, p, title, right);
+    const [left, rightKey] = this.kb.leftRight;
     const hints: Hint[] = !state
       ? [['Space', 'start'], ['S', 'skip check'], ['Esc', 'leave']]
       : state.phase === 'finished' ? [['Enter', 'continue']]
-        : [['F', 'L on the left'], ['J', 'R on the right'], ['S', 'skip'], ['Esc', 'leave']];
+        : [[left, 'L on the left'], [rightKey, 'R on the right'],
+          [this.kb.leftRight.includes('S') ? '⌫' : 'S', 'skip'], ['Esc', 'leave']];
     const top = footer(c, p, hints);
     const midY = 2 + Math.floor((top - 2) / 2);
     const w = c.width;
 
     if (!state) {
       c.center(0, w, midY - 4, 'Two-choice reaction time', { fg: p.ink, attr: BOLD });
-      c.center(0, w, midY - 2, 'Press F when L appears on the left.', { fg: p.body });
-      c.center(0, w, midY - 1, 'Press J when R appears on the right.', { fg: p.body });
+      c.center(0, w, midY - 2, `Press ${left} when L appears on the left.`, { fg: p.body });
+      c.center(0, w, midY - 1, `Press ${rightKey} when R appears on the right.`, { fg: p.body });
       c.center(0, w, midY + 1, 'Three practice trials, then twelve scored.', { fg: p.muted });
       c.center(0, w, midY + 2, this.kind === 'probe-before'
         ? 'Simple reaction time is a quick gauge of alertness.'
@@ -131,8 +137,8 @@ export class ProbeScreen implements Screen {
     const fbColor = fb ? (fb.status === 'correct' ? p.good : p.danger) : p.line;
     c.box(lx, fy, fieldW, fieldH, { fg: fb?.side === 'left' ? fbColor : p.line });
     c.box(rx, fy, fieldW, fieldH, { fg: fb?.side === 'right' ? fbColor : p.line });
-    keycap(c, lx + Math.floor(fieldW / 2) - 1, fy + fieldH, 'F', p);
-    keycap(c, rx + Math.floor(fieldW / 2) - 1, fy + fieldH, 'J', p);
+    keycap(c, lx + Math.floor(fieldW / 2) - 1, fy + fieldH, left, p);
+    keycap(c, rx + Math.floor(fieldW / 2) - 1, fy + fieldH, rightKey, p);
 
     if (state.phase === 'stimulus' && spec) {
       const x = (spec.side === 'left' ? lx : rx) + Math.floor((fieldW - BIG_GLYPH_SIZE.w) / 2);

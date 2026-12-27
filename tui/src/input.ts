@@ -68,3 +68,18 @@ export const isChar = (k: Key, ...chars: string[]): boolean =>
 export const isCtrl = (k: Key, letter: string): boolean => k.name === 'char' && k.ctrl && k.ch === letter;
 
 export const isPrintable = (k: Key): boolean => k.name === 'char' && !k.ctrl && !k.alt;
+
+const readline: Record<string, Key['name']> = {
+  p: 'up', n: 'down', b: 'left', f: 'right', a: 'home', e: 'end',
+};
+const vim: Record<string, Key['name']> = { h: 'left', j: 'down', k: 'up', l: 'right' };
+
+export function navigationKey(k: Key, vimNav: boolean, drill = false): Key {
+  if (k.name !== 'char' || k.alt || (drill && isCtrl(k, 'f'))) return k;
+  const name = k.ctrl ? readline[k.ch] : vimNav ? vim[k.ch] : undefined;
+  return name ? key(name) : k;
+}
+
+export function bindingIndex(k: Key, keys: readonly string[]): number {
+  return isPrintable(k) ? keys.indexOf(k.ch.toUpperCase()) : -1;
+}

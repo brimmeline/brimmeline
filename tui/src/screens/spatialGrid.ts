@@ -1,15 +1,18 @@
 import { BOLD, type Canvas } from '../ansi.ts';
 import {
+  resolveKeybindings, formatSpatialGridHint,
   createSpatialGridState, SPATIAL_FEEDBACK_CLEAN_MS, SPATIAL_FEEDBACK_MISS_MS,
-  SPATIAL_FLASH_PHASE_MS, SPATIAL_GRID_KEYS, SPATIAL_TOTAL_MS, spatialLitCells,
+  SPATIAL_FLASH_PHASE_MS, SPATIAL_TOTAL_MS, spatialLitCells,
   startSpatialGrid, startSpatialNextMode, summarizeSpatialGrid, tapSpatialCell, tickSpatialGrid,
   type DrillSummary,
 } from '../core.ts';
-import { isChar, isPrintable, type Key } from '../input.ts';
+import { navigationKey, bindingIndex, isChar, type Key } from '../input.ts';
 import { clock, type Hint, type Rect } from '../ui.ts';
 import { DrillScreen } from './drillBase.ts';
 
 export class SpatialGridDrill extends DrillScreen {
+  get capturesT(): boolean { return this.kb.spatialGrid.includes('T'); }
+  private get kb() { return resolveKeybindings(this.app.prefs); }
   readonly drillId = 'spatial-grid';
   private state = createSpatialGridState();
   private focus = 4;
@@ -47,7 +50,7 @@ export class SpatialGridDrill extends DrillScreen {
 
   keyHints(): Hint[] {
     if (this.state.phase === 'idle') return [['Space', 'start']];
-    return [['QWE/ASD/ZXC', 'pick'], ['Arrows', 'move'], ['Enter', 'pick']];
+    return [[formatSpatialGridHint(this.kb.spatialGrid), 'pick'], ['Arrows', 'move'], ['Enter', 'pick']];
   }
 
   handle(k: Key, now: number): boolean {
@@ -57,13 +60,16 @@ export class SpatialGridDrill extends DrillScreen {
       return true;
     }
     if (s.stage !== 'input' || this.finished()) return false;
-    if (k.name === 'left' && this.focus % 3 > 0) this.focus--;
+    const cellKey = bindingIndex(k, this.kb.spatialGrid);
+    if (cellKey < 0) k = navigationKey(k, this.kb.vimNav, true);
+    if (k.name === 'home') this.focus = 0;
+    else if (k.name === 'end') this.focus = 8;
+    else if (k.name === 'left' && this.focus % 3 > 0) this.focus--;
     else if (k.name === 'right' && this.focus % 3 < 2) this.focus++;
     else if (k.name === 'up' && this.focus >= 3) this.focus -= 3;
     else if (k.name === 'down' && this.focus < 6) this.focus += 3;
     else {
-      const cell = k.name === 'enter' ? this.focus
-        : isPrintable(k) ? SPATIAL_GRID_KEYS.findIndex(key => key === k.ch.toUpperCase()) : -1;
+      const cell = k.name === 'enter' ? this.focus : cellKey;
       if (cell < 0) return false;
       this.focus = cell;
       this.state = tapSpatialCell(s, cell, now);
@@ -96,7 +102,7 @@ export class SpatialGridDrill extends DrillScreen {
       c.center(x, w, y + 2, this.finished() ? stats : 'Watch each cell light up, then repeat in exact order.', { fg: p.ink });
       c.center(x, w, y + 4, this.finished()
         ? `${s.cellsCleared} cells · Best streak ${s.bestStreak}`
-        : 'Use QWE / ASD / ZXC or arrows and Enter.', { fg: p.body });
+        : `Use ${formatSpatialGridHint(this.kb.spatialGrid).replaceAll('/', ' / ')} or arrows and Enter.`, { fg: p.body });
       if (s.phase === 'beat') c.center(x, w, y + 6, 'Space to continue', { fg: p.accent, attr: BOLD });
       return;
     }
@@ -113,7 +119,7 @@ export class SpatialGridDrill extends DrillScreen {
     c.center(x, w, y + 1, this.cue(), { fg: feedback ? s.lastCorrect ? p.good : p.danger : p.accent, attr: BOLD });
 
     const left = x + Math.floor((w - 29) / 2);
-    SPATIAL_GRID_KEYS.forEach((key, index) => {
+    this.kb.spatialGrid.forEach((key, index) => {
       const col = left + index % 3 * 10;
       const row = y + 2 + Math.floor(index / 3) * 3;
       const lit = cells.includes(index);
@@ -131,10 +137,10 @@ export class SpatialGridDrill extends DrillScreen {
     });
 
     const label = feedback ? 'Target' : s.stage === 'show' ? 'Path' : 'Your path';
-    const line = path && trace.length ? label + '   ' + trace.map(i => SPATIAL_GRID_KEYS[i]).join(' → ')
+    const line = path && trace.length ? label + '   ' + trace.map(i => this.kb.spatialGrid[i]).join(' → ')
       : idle ? 'Use the letter keys shown or arrows and Enter.'
       : feedback && !s.lastCorrect ? '× wrong   ! missed   ✓ correct'
-      : s.stage === 'input' ? 'Choose a letter or move the bold border.' : '';
+      : s.stage === 'input' ? 'Choose a key or move the bold border.' : '';
     c.center(x, w, y + 11, line, { fg: p.body });
     c.center(x, w, y + 12, stats, { fg: p.muted });
   }

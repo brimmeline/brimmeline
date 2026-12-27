@@ -1,7 +1,8 @@
+import { KeyboardSettings } from './keyboard.ts';
 import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
-import { ACTIVE_DRILL_IDS, DRILLS, isActiveDrillId, ROUTINES, type StateShifterDrillId } from '../core.ts';
-import type { Key } from '../input.ts';
+import { resolveKeybindings, ACTIVE_DRILL_IDS, DRILLS, isActiveDrillId, ROUTINES, type StateShifterDrillId } from '../core.ts';
+import { navigationKey, type Key } from '../input.ts';
 import { clock, type Hint, hintRows, hints, keycap, section, SHORT_NAMES, wordmark } from '../ui.ts';
 
 type Tab = 'exercises' | 'routines';
@@ -19,6 +20,8 @@ export class LauncherScreen implements Screen {
   private exerciseIndex: number;
   private routineIndex: number;
   private readonly sequence: StateShifterDrillId[];
+  private settings?: KeyboardSettings;
+  get textInput(): boolean { return !!this.settings?.editing; }
   private showKeys = false;
   private notice: { text: string; until: number } | null = null;
 
@@ -50,6 +53,12 @@ export class LauncherScreen implements Screen {
   }
 
   key(k: Key, now: number): void {
+    if (this.settings) {
+      if (!this.settings.editing && k.name === 'escape') this.settings = undefined;
+      else this.settings.key(this.app, k);
+      return;
+    }
+    k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav);
     const app = this.app;
     const ch = k.name === 'char' && !k.ctrl && !k.alt ? k.ch.toLowerCase() : '';
     if (ch === '?') {
@@ -57,6 +66,7 @@ export class LauncherScreen implements Screen {
       return;
     }
     if (this.showKeys) {
+      if (ch === 'c') this.settings = new KeyboardSettings();
       if (k.name === 'escape') this.showKeys = false;
       return;
     }
@@ -117,6 +127,7 @@ export class LauncherScreen implements Screen {
   }
 
   render(c: Canvas, now: number): void {
+    if (this.settings) return this.settings.render(this.app, c);
     const app = this.app;
     const p = app.palette;
     if (this.notice && now >= this.notice.until) this.notice = null;
@@ -132,7 +143,7 @@ export class LauncherScreen implements Screen {
     if (this.showKeys) {
       section(c, x, 4, leftW, 'Launcher keys', p);
       const used = hints(c, { x, y: 6, w: leftW, h: c.height - 9 }, KEYS, p);
-      c.text(x, 7 + used, '? / Esc to close', { fg: p.muted });
+      c.text(x, 7 + used, 'C  Customize keys    ? / Esc to close', { fg: p.muted });
     } else {
       const historyX = x + leftW - textWidth(' H  History') - (wide ? 0 : 13);
       c.text(keycap(c, historyX, 1, 'H', p) + 1, 1, 'History', { fg: p.body });

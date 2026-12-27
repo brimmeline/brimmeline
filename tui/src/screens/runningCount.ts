@@ -1,20 +1,26 @@
+import { line, lineEdit } from '../lineEdit.ts';
 import { BOLD, type Canvas } from '../ansi.ts';
 import {
+  resolveKeybindings,
   answerRunningCount, COUNT_GAP_MS, COUNT_LEVEL_MS, createRunningCountState, isCountFlipBlank,
   isCountTimeUp, isProbeGuarded, RUNNING_COUNT_MS, setCountSkin, SIDE_PROBE_GUARD_MS,
   startRunningCount, summarizeRunningCount, tickRunningCount,
 } from '../core.ts';
-import { isChar, isPrintable, type Key } from '../input.ts';
+import { bindingIndex, isChar, type Key } from '../input.ts';
 import { clock, keycap, type Hint, type Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
 
-const choices = ['j', 'k', 'l', ';'];
+
 const delta = (n: number) => n > 0 ? `+${n}` : String(n).replace('-', '−');
 
 export class RunningCountDrill extends DrillScreen {
+  get capturesT(): boolean { return this.kb.choices.includes('T'); }
+  private get kb() { return resolveKeybindings(this.app.prefs); }
   readonly drillId = 'running-count' as const;
   private state = createRunningCountState();
-  private entry = '';
+  protected override get editing(): boolean { return !!this.state.probe && !this.finished(); }
+  private field = line();
+  private get entry(): string { return this.field.chars.join(''); }
   private readonly repeats = new RepeatFilter();
 
   finished(): boolean {
@@ -50,20 +56,20 @@ export class RunningCountDrill extends DrillScreen {
   }
 
   keyHints(): Hint[] {
-    if (this.state.probe) return [['0–9 −', 'type'], ['Backspace', 'edit'], ['Enter', 'submit']];
+    if (this.state.probe) return [['0–9 −', 'type'], [this.kb.choices.join(' '), 'choose'], ['Enter', 'submit']];
     return this.state.phase === 'idle' ? [['Space', 'start'], ['C', 'skin']] : [['C', 'switch & reset']];
   }
 
   override key(k: Key, now: number): void {
     if (k.name === 'enter') return super.key(k, now);
     const repeat = this.repeats.isRepeat(k, now);
-    if (repeat && isChar(k, 'c', ...choices)) return;
+    if (repeat && (isChar(k, 'c') || bindingIndex(k, this.kb.choices) >= 0)) return;
     super.key(k, now);
   }
 
   handle(k: Key, now: number): boolean {
     const s = this.state;
-    if (this.finished() || k.ctrl || k.alt) return false;
+    if (this.finished()) return false;
     if (k.name === 'enter' && this.repeats.isRepeat(k, now)) return false;
     if (!s.probe) {
       if (isChar(k, 'c')) this.state = setCountSkin(s, s.skin === 'cards' ? 'symbols' : 'cards', now);
@@ -72,15 +78,12 @@ export class RunningCountDrill extends DrillScreen {
       return true;
     }
 
-    const index = isPrintable(k) ? choices.indexOf(k.ch.toLowerCase()) : -1;
-    if (k.name === 'backspace') this.entry = this.entry.slice(0, -1);
-    else if (isChar(k, '-') && !this.entry) this.entry = '-';
-    else if (isPrintable(k) && /^\d$/.test(k.ch) && this.entry.length < 4) this.entry += k.ch;
-    else if (index >= 0 || (k.name === 'enter' && /^-?\d+$/.test(this.entry))) {
+    const index = bindingIndex(k, this.kb.choices);
+    if (index >= 0 || (k.name === 'enter' && /^-?\d+$/.test(this.entry))) {
       const answer = index >= 0 ? s.probe.choices[index] : Number(this.entry);
       this.state = answerRunningCount(s, s.probe, answer, now);
-      if (this.state.probe !== s.probe) this.entry = '';
-    } else return false;
+      if (this.state.probe !== s.probe) this.field = line();
+    } else return lineEdit(this.field, k, next => /^-?\d*$/u.test(next) && next.length <= 4);
     return true;
   }
 
@@ -112,10 +115,11 @@ export class RunningCountDrill extends DrillScreen {
       const prompt = s.probe.register === 'main' ? 'Main count?' : `Side count · ${side}?`;
       line(4, (isCountTimeUp(s) ? 'Final probe  ·  ' : '') + prompt, p.ink, BOLD);
       s.probe.choices.forEach((value, i) => {
-        const end = keycap(c, x + Math.floor((w - 40) / 2) + i * 11, y + 6, choices[i].toUpperCase(), p);
+        const end = keycap(c, x + Math.floor((w - 40) / 2) + i * 11, y + 6, this.kb.choices[i], p);
         c.text(end + 1, y + 6, String(value), { fg: p.ink, attr: BOLD });
       });
-      line(8, `Your count   ${this.entry || '—'}`, p.accent, BOLD);
+      const { chars, cursor } = this.field;
+      line(8, `Your count   ${chars.slice(0, cursor).join('')}▏${chars.slice(cursor).join('')}`, p.accent, BOLD);
       if (isProbeGuarded(s.probe, now)) line(10, 'Wait a moment…', p.muted);
     } else if (s.phase === 'stream' && s.flip && !isCountFlipBlank(s, now)) {
       const f = s.flip;

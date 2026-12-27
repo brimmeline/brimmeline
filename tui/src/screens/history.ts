@@ -1,10 +1,11 @@
 import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
 import {
+  resolveKeybindings,
   computeRoutineStats, describeRunPlan, evaluateMeasuredPair, ROUTINES, SESSIONS_STORAGE_KEY,
   type SessionRecord,
 } from '../core.ts';
-import { isChar, type Key } from '../input.ts';
+import { navigationKey, isChar, type Key } from '../input.ts';
 import { dumbbell, type DumbbellRow, footer, header, keycap, section, SHORT_NAMES } from '../ui.ts';
 
 const stamp = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -59,10 +60,13 @@ export class HistoryScreen implements Screen {
   }
 
   key(k: Key): void {
+    k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav);
     if (k.name === 'escape' || isChar(k, 'h', 'q') || k.name === 'enter') return this.app.openLauncher();
     if (k.name === 'left') this.tab = (this.tab + tabs.length - 1) % tabs.length;
     if (k.name === 'right') this.tab = (this.tab + 1) % tabs.length;
     if (this.tab !== 0) return;
+    if (k.name === 'home') this.scroll = 0;
+    if (k.name === 'end') this.scroll = this.last;
     if (k.name === 'up') this.scroll = Math.max(0, this.scroll - 1);
     if (k.name === 'down') this.scroll = Math.min(this.last, this.scroll + 1);
     if (k.name === 'pageup') this.scroll = Math.max(0, this.scroll - this.pageSize(this.scroll - 1, -1));

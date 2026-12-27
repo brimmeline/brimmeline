@@ -64,7 +64,20 @@ To put `brimmeline` on your `PATH`, symlink the built file, e.g.
 ## Keys
 
 Ctrl+C quits from anywhere. Ctrl+T toggles the theme from anywhere, and **T** does the same on any
-screen that isn't taking typed text.
+screen that isn't taking typed text or using T as a bound answer key.
+
+### Custom layouts, readline & Vim mode
+
+Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
+`~/.config/brimmeline/preferences.json`):
+
+- **Layout presets (`1–4`):** QWERTY, Colemak, Dvorak, and Numpad grid, or remap the Spatial grid
+  (9 keys), Left / Right (2 keys), and Choices (4 keys) individually (`G`, `L`, `C`), or reset (`R`).
+- **Readline shortcuts:** `Ctrl+P/N/B/F` navigate lists, tabs, and grids. Inside text-input drills,
+  `Ctrl+A/E`, `Ctrl+B/F`, `Ctrl+U/K/W`, and `Alt+B/F` edit around the cursor (`Ctrl+F` moves right
+  during active text input and keeps Finish Early everywhere else).
+- **Vim navigation (`V`):** Opt-in `h/j/k/l` navigation across lists, tabs, Finish/History, and
+  Spatial grid. When enabled, use **Shift+H** for History and **Shift+K** to kick the plate.
 
 ### Launcher
 

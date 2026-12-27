@@ -18,4 +18,5 @@ export * from '../../app/src/core/runningCount.ts';
 export * from '../../app/src/core/sessionRunner.ts';
 export * from '../../app/src/core/spatialGrid.ts';
 export * from '../../app/src/core/storage.ts';
+export * from '../../app/src/core/keybindings.ts';
 export * from '../../app/src/core/velocityRush.ts';

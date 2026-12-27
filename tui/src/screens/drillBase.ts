@@ -27,7 +27,7 @@ export class RepeatFilter {
 /**
  * Shared drill chrome. Every drill gets the same navigation contract:
  *   Tab     next (saves the effort so far, marked partial if unfinished)
- *   Ctrl+F  I'm ready — save this drill and skip the rest of the routine
+ *   Ctrl+F  move right while editing, otherwise save and skip the remaining drills
  *   Enter   continue, once the drill has finished
  *   Esc×2   leave the run without saving
  */
@@ -55,6 +55,7 @@ export abstract class DrillScreen implements Screen {
   abstract handle(k: Key, now: number): boolean;
   abstract frameDelay(now: number): number | null;
   abstract keyHints(): Hint[];
+  protected get editing(): boolean { return this.textInput && !this.finished() && !this.isInterlude; }
   protected get isInterlude(): boolean { return false; }
   protected continueInterlude(_now: number): void {}
   /** Advance engine clocks to `now`; called before every key and frame. */
@@ -86,7 +87,7 @@ export abstract class DrillScreen implements Screen {
     const wasFinished = this.finished();
     this.update(now);
     if (k.name === 'tab') return this.app.completeDrill(this.summary(now));
-    if (isCtrl(k, 'f')) return this.app.finishEarly(this.summary(now));
+    if (isCtrl(k, 'f') && !this.editing) return this.app.finishEarly(this.summary(now));
     if (k.name === 'enter') {
       const held = now - this.lastEnterAt < KEY_RELEASE_MS;
       this.lastEnterAt = now;
@@ -128,7 +129,7 @@ export abstract class DrillScreen implements Screen {
     const nav: Hint[] = done
       ? [['Enter', 'continue'], ['Ctrl+F', "I'm ready"], ['Esc Esc', 'leave']]
       : [...(this.isInterlude ? [['Space', 'continue']] as Hint[] : this.keyHints()),
-        ['Tab', 'next'], ['Ctrl+F', "I'm ready"], ['Esc Esc', 'leave']];
+        ['Tab', 'next'], ['Ctrl+F', this.editing ? 'right' : "I'm ready"], ['Esc Esc', 'leave']];
     const width = c.width - 4;
     const rows = hintRows(width, nav);
     hints(c, { x: 2, y: 2, w: width, h: rows }, nav, p);

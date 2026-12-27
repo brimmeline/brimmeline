@@ -1,3 +1,4 @@
+import { line, lineEdit } from '../lineEdit.ts';
 import { BOLD, type Canvas } from '../ansi.ts';
 import type { App } from '../app.ts';
 import {
@@ -6,7 +7,7 @@ import {
   pressImpromptu, rerollImpromptuPrompt, setCustomImpromptuPrompt, startImpromptuRound, summarizeImpromptu,
   tickImpromptu, toggleImpromptuVoice, type DrillSummary, type ImpromptuState,
 } from '../core.ts';
-import { isChar, isCtrl, isPrintable, type Key } from '../input.ts';
+import { isChar, type Key } from '../input.ts';
 import type { Palette } from '../theme.ts';
 import { clock, type Hint, progress, type Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
@@ -14,11 +15,6 @@ import { beatCard, checklist, stack, type Block } from './readRetell.ts';
 
 /** Keeps a custom question and its objection readable together in a 60×20 terminal. */
 const MAX_PROMPT_CHARS = 180;
-
-interface Field {
-  chars: string[];
-  cursor: number;
-}
 
 /** Plan for ten seconds, brief along a four-beat structure, then answer a live objection. */
 export class ImpromptuBriefDrill extends DrillScreen {
@@ -32,7 +28,7 @@ export class ImpromptuBriefDrill extends DrillScreen {
   private interludeAt = 0;
   private readonly repeats = new RepeatFilter();
   /** Question and optional objection. Held in memory only, never saved. */
-  private readonly fields: readonly [Field, Field] = [{ chars: [], cursor: 0 }, { chars: [], cursor: 0 }];
+  private readonly fields = [line(), line()] as const;
   private focus: 0 | 1 = 0;
   private submittedAt = -1;
 
@@ -88,7 +84,7 @@ export class ImpromptuBriefDrill extends DrillScreen {
 
   keyHints(): Hint[] {
     const s = this.state;
-    if (this.textInput) return [['Enter', 'use prompt'], ['↑↓', 'field'], ['Ctrl+U', 'clear'], ['Esc', 'close editor']];
+    if (this.textInput) return [['Enter', 'use prompt'], ['↑↓', 'field'], ['Ctrl+U', 'erase left'], ['Esc', 'close editor']];
     const voice: Hint = ['W', s.voice === 'aloud' ? 'whisper' : 'aloud'];
     if (s.phase === 'ready' || s.phase === 'plan') {
       return [
@@ -149,19 +145,7 @@ export class ImpromptuBriefDrill extends DrillScreen {
       this.submittedAt = now;
     } else if (k.name === 'up' || k.name === 'backtab') this.focus = 0;
     else if (k.name === 'down') this.focus = 1;
-    else if (k.name === 'left') f.cursor = Math.max(0, f.cursor - 1);
-    else if (k.name === 'right') f.cursor = Math.min(f.chars.length, f.cursor + 1);
-    else if (k.name === 'home' || isCtrl(k, 'a')) f.cursor = 0;
-    else if (k.name === 'end' || isCtrl(k, 'e')) f.cursor = f.chars.length;
-    else if (k.name === 'backspace') {
-      if (f.cursor) f.chars.splice(--f.cursor, 1);
-    } else if (k.name === 'delete') f.chars.splice(f.cursor, 1);
-    else if (isCtrl(k, 'u')) {
-      f.chars.length = 0;
-      f.cursor = 0;
-    } else if (isPrintable(k) && !/\p{Cc}/u.test(k.ch)) {
-      if (f.chars.length < MAX_PROMPT_CHARS) f.chars.splice(f.cursor++, 0, k.ch);
-    } else return false;
+    else return lineEdit(f, k, next => [...next].length <= MAX_PROMPT_CHARS);
     return true;
   }
 

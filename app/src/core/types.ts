@@ -348,6 +348,17 @@ export interface LicenseState {
 export type AppTheme = 'dark' | 'light';
 export type ThemePreference = 'system' | AppTheme;
 
+export interface KeybindingPreferences {
+  /** 9 single-character keys for Spatial grid cells (row-major: top-left to bottom-right). */
+  spatialGrid: readonly [string, string, string, string, string, string, string, string, string];
+  /** 2 single-character keys for Left / Right (reaction-time test and Arithmetic Estimate). */
+  leftRight: readonly [string, string];
+  /** 4 single-character keys for choice selection (first 3 for 3-choice drills, all 4 for Running count). */
+  choices: readonly [string, string, string, string];
+  /** Opt-in Vim navigation (h/j/k/l) in menus, drawers, history, and Spatial grid. */
+  vimNav: boolean;
+}
+
 export interface UserPreferences {
   schemaVersion: 1;
   theme: ThemePreference;
@@ -369,6 +380,8 @@ export interface UserPreferences {
   customArticleText: string | null;
   /** The pasted article’s own title (a story headline or “Pasted newsletter”), when it has one. */
   customArticleTitle?: string | null;
+  /** Optional custom keyboard layout and Vim navigation settings, shared across web and CLI. */
+  keybindings?: KeybindingPreferences;
 }
 
 export interface DumbbellPoint {

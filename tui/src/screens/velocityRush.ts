@@ -1,21 +1,33 @@
+import { line, lineEdit } from '../lineEdit.ts';
 import { BOLD, type Canvas, padEnd, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App } from '../app.ts';
 import {
+  resolveKeybindings,
   answerVelocityRush, createVelocityRushState, setVelocityPack, startVelocityFinal, startVelocityRush,
   summarizeVelocityRush, tickVelocityRush, velocityItemTargetMs, VELOCITY_RUSH_MS, VELOCITY_WINDOW_MS,
   type DrillSummary, type VelocityItem,
 } from '../core.ts';
-import { isChar, isPrintable, type Key } from '../input.ts';
+import { bindingIndex, isChar, type Key } from '../input.ts';
 import { clock, type Hint, keycap, type Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
 
 const PACE_LEVELS = '▁▂▃▄▅▆▇█';
 
 export class VelocityRushDrill extends DrillScreen {
+  get capturesT(): boolean { return this.answerKeys.includes('T'); }
+  private get kb() { return resolveKeybindings(this.app.prefs); }
   readonly drillId = 'velocity-rush' as const;
   private state = createVelocityRushState();
   private revealed = false;
-  private digits = '';
+  protected override get editing(): boolean { return this.exact && !!this.state.item && !this.finished() && !this.isInterlude; }
+  private get answering(): boolean {
+    return !!this.state.item && (this.state.pack === 'estimate' || (!this.exact && this.revealed));
+  }
+  private get answerKeys() {
+    return this.state.pack === 'estimate' ? this.kb.leftRight : this.kb.choices.slice(0, 3);
+  }
+  private field = line();
+  private get digits(): string { return this.field.chars.join(''); }
   private readonly repeats = new RepeatFilter();
   private answerAt = -Infinity;
   private correct = false;
@@ -28,7 +40,7 @@ export class VelocityRushDrill extends DrillScreen {
 
   private resetInput(): void {
     this.revealed = false;
-    this.digits = '';
+    this.field = line();
   }
 
   finished(): boolean { return this.state.phase === 'done'; }
@@ -66,12 +78,13 @@ export class VelocityRushDrill extends DrillScreen {
   keyHints(): Hint[] {
     const s = this.state;
     if (s.phase === 'done') return [];
-    const pack: Hint[] = s.phase === 'final' ? [] : [['M', 'switch pack']];
-    const mode: Hint[] = s.pack === 'arithmetic' ? [['E', this.exact ? 'reveal mode' : 'direct entry']] : [];
+    const pack: Hint[] = s.phase === 'final' || (this.answering && this.answerKeys.includes('M')) ? [] : [['M', 'switch pack']];
+    const mode: Hint[] = s.pack === 'arithmetic' && !(this.answering && this.answerKeys.includes('E'))
+      ? [['E', this.exact ? 'reveal mode' : 'direct entry']] : [];
     if (s.phase === 'idle') return [['Space', 'start'], ...pack, ...mode];
-    if (s.pack === 'estimate') return [['F / J', 'choose'], ...pack];
+    if (s.pack === 'estimate') return [[this.answerKeys.join(' / '), 'choose'], ...pack];
     if (this.exact) return [['0–9 / −', 'answer'], ['Enter', 'submit'], ...mode, ...pack];
-    return [['Space', 'reveal'], ['J K L', 'choose'], ...mode, ...pack];
+    return [['Space', 'reveal'], [this.answerKeys.join(' '), 'choose'], ...mode, ...pack];
   }
 
   private setDirect(direct: boolean): void {
@@ -92,15 +105,22 @@ export class VelocityRushDrill extends DrillScreen {
   override key(k: Key, now: number): void {
     if (k.name === 'enter' || isChar(k, ' ')) return super.key(k, now);
     const repeat = this.repeats.isRepeat(k, now);
-    if (repeat && (isChar(k, 'm', 'e', 'f', 'j', 'k', 'l')
+    if (repeat && (isChar(k, 'm', 'e') || (!this.exact && bindingIndex(k, this.answerKeys) >= 0)
       || (this.state.pack === 'estimate' && isChar(k, '1', '2')))) return;
     super.key(k, now);
   }
 
   handle(k: Key, now: number): boolean {
     const s = this.state;
-    if (s.phase === 'done' || now === this.answerAt || k.ctrl || k.alt) return false;
+    if (s.phase === 'done' || now === this.answerAt) return false;
     if ((k.name === 'enter' || isChar(k, ' ')) && this.repeats.isRepeat(k, now)) return false;
+    if (s.item && this.answering) {
+      const index = bindingIndex(k, this.answerKeys);
+      if (index >= 0) {
+        this.submit(s.item, { choice: index }, now);
+        return true;
+      }
+    }
     if (isChar(k, 'm') && s.phase !== 'final') {
       this.state = setVelocityPack(s, s.pack === 'arithmetic' ? 'estimate' : 'arithmetic', now);
       this.resetInput();
@@ -119,26 +139,19 @@ export class VelocityRushDrill extends DrillScreen {
     if (!s.item) return false;
 
     if (s.pack === 'estimate') {
-      const under = isChar(k, 'f', '1');
-      if (!under && !isChar(k, 'j', '2')) return false;
-      this.submit(s.item, { choice: under ? 0 : 1 }, now);
-      return true;
-    }
-    if (!this.exact && this.revealed && isChar(k, 'j', 'k', 'l')) {
-      this.submit(s.item, { choice: 'jkl'.indexOf(k.ch.toLowerCase()) }, now);
+      if (!isChar(k, '1', '2')) return false;
+      this.submit(s.item, { choice: Number(k.ch) - 1 }, now);
       return true;
     }
     if (k.name === 'enter' && this.exact && /^-?\d+$/u.test(this.digits)) {
       this.submit(s.item, { exact: Number(this.digits) }, now);
-    } else if (isPrintable(k) && /^\d$/u.test(k.ch) && this.digits.replace('-', '').length < 6) {
-      this.digits += k.ch;
-      this.setDirect(true);
-    } else if (isChar(k, '-') && this.digits === '') {
-      this.digits = '-';
-      this.setDirect(true);
-    } else if (k.name === 'backspace' && this.exact) this.digits = this.digits.slice(0, -1);
-    else if (k.name === 'delete' && this.exact) this.digits = '';
-    else return false;
+      return true;
+    }
+    if (!this.exact && k.name !== 'char') return false;
+    const before = this.digits;
+    if (!lineEdit(this.field, k, next => /^-?\d{0,6}$/u.test(next))) return false;
+    if (before === this.digits) return true;
+    this.setDirect(true);
     if (/^-?\d+$/u.test(this.digits) && Number(this.digits) === s.item.answer) {
       this.submit(s.item, { exact: s.item.answer }, now);
     }
@@ -185,8 +198,10 @@ export class VelocityRushDrill extends DrillScreen {
       if (this.exact) {
         const answer = padEnd(this.digits || '?', 7);
         c.text(x + Math.floor((w - 7) / 2), y + 6, answer, { fg: this.digits ? p.ink : p.muted, bg: p.surface2, attr: BOLD });
+        c.set(x + Math.floor((w - 7) / 2) + this.field.cursor, y + 6,
+          this.field.chars[this.field.cursor] ?? (this.digits ? ' ' : '?'), { fg: p.onAccent, bg: p.accent });
       } else if (s.pack === 'estimate' || this.revealed) {
-        const keys = s.pack === 'estimate' ? ['F', 'J'] : ['J', 'K', 'L'];
+        const keys = this.answerKeys;
         const choiceW = s.pack === 'estimate' ? 16 : 10;
         const start = x + Math.floor((w - choiceW * keys.length) / 2);
         s.item.choices.forEach((choice, i) => {

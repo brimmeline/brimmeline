@@ -1,6 +1,7 @@
+import { resolveKeybindings } from '../core.ts';
 import { BOLD, type Canvas } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
-import type { Key } from '../input.ts';
+import { navigationKey, type Key } from '../input.ts';
 import { hintRows, hints, type Hint } from '../ui.ts';
 
 const HINTS: Hint[] = [
@@ -22,9 +23,12 @@ export class ZenScreen implements Screen {
   }
 
   key(k: Key): void {
+    k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav);
     const plate = this.app.plate;
     switch (k.name) {
       case 'escape': return this.app.openLauncher();
+      case 'home': return plate.setPreset(0);
+      case 'end': return plate.setPreset(4);
       case 'left': return plate.stepN(-1);
       case 'right': return plate.stepN(1);
       case 'up': return plate.stepM(1);
