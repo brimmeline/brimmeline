@@ -251,7 +251,8 @@ test('Arithmetic ramp remembers direct entry and records the untimed final check
   press(app, String(first.answer), start + 500);
   assert.equal(app.prefs.velocityInputMode, 'direct');
   assert.match(render(app, start + 500), /1 solved · 100% correct/);
-  const ready = waitAtInterlude(app, start + 90_000, /One slow one · no clock/);
+  assert.match(render(app, start + 90_000), /Time up · finish this one/);
+  const ready = waitAtInterlude(app, start + 95_000, /One slow one · no clock/);
   press(app, ' ', ready);
   assert.match(render(app, ready), /Final check · Untimed/);
   const late = ready + 20_000;
@@ -279,10 +280,12 @@ test('Word bridge clears hints before each open check and separates them from th
   const item = connectionItem(startQuickConnections(deck, start))!;
   press(app, item.answer + '\r', start + 200);
   assert.match(render(app, start + 200), /Linked 1/);
-  const links = waitAtInterlude(app, start + 30_000, /Dual-clue links/);
+  assert.match(render(app, start + 30_000), /Time up · finish this one/);
+  const links = waitAtInterlude(app, start + 35_000, /Dual-clue links/);
   press(app, ' ', links);
   assert.match(render(app, links), /Linked 1/);
-  const open = waitAtInterlude(app, links + 60_000, /Open self-check/);
+  assert.match(render(app, links + 60_000), /Time up · finish this one/);
+  const open = waitAtInterlude(app, links + 65_000, /Open self-check/);
   press(app, ' ', open);
   for (const [index, item] of deck.decks[2].slice(0, 2).entries()) {
     const now = open + (index + 1) * 1_000;
@@ -526,4 +529,41 @@ test('Colemak E chooses a revealed arithmetic answer and direct entry supports c
   press(app, 'e', 2500);
   press(app, '-13\x01\x06\x062', 2600);
   assert.match(render(app, 2600), /-123/);
+});
+
+test('Word flood loads the bundled 40k vocabulary once', async () => {
+  const { getDivergenceTable } = await import('./divergence.ts');
+  const table = getDivergenceTable();
+  assert.ok(table);
+  assert.equal(table.index.size, 40_000);
+  assert.equal(table.dims, 50);
+  assert.equal(getDivergenceTable(), table);
+});
+
+test('Word flood scores phrases and keeps results readable through History at 60×20', t => {
+  const app = terminal(t);
+  app.startRun(['babble-burst']);
+  press(app, ' ', 1000);
+  const second = waitAtInterlude(app, 31_000, /Divergence measures how far apart/);
+  press(app, ' red car\rblue car\r', second);
+  assert.match(render(app, second), /Close link/);
+  press(app, 'ocean\r', second + 1000);
+  const third = waitAtInterlude(app, second + 30_000, /Next · Round 3/);
+  press(app, ' first idea\rlast idea\r', third);
+  const end = third + 30_000;
+  const page = render(app, end);
+  assert.match(page, /Divergence \d+\/100 · 3 words · Farthest: .* ↔ .*/);
+  assert.match(page, /Round 3 · Open angles[\s\S]*· first idea\s+· last idea/);
+  assert.doesNotMatch(page, /….*Enter to continue/);
+  press(app, '\r', end + 1000);
+  const summary = app.run!.drillSummaries[0];
+  const score = summary.metrics?.divergenceScore;
+  assert.ok(typeof score === 'number' && score >= 0 && score <= 100);
+  assert.ok(page.includes(`Divergence ${score}/100`));
+  assert.equal(summary.metricLabel, `5 entries · 5 unique · Divergence ${score}`);
+  assert.ok(render(app).includes(summary.metricLabel));
+  press(app, '\rhy');
+  const history = render(app);
+  assert.match(history, /Session history/);
+  assert.ok(history.includes(summary.metricLabel), history);
 });

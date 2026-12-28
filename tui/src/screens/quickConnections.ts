@@ -2,7 +2,7 @@ import { line, lineEdit } from '../lineEdit.ts';
 import { BOLD, type Canvas, textWidth } from '../ansi.ts';
 import {
   resolveKeybindings,
-  answerQuickConnections, connectionItem, CONNECTIONS_SPRINT_MS, createQuickConnectionsState,
+  answerQuickConnections, connectionItem, CONNECTIONS_GRACE_MS, CONNECTIONS_SPRINT_MS, createQuickConnectionsState,
   revealConnection, startConnectionPhase, startQuickConnections, summarizeQuickConnections, tickQuickConnections,
 } from '../core.ts';
 import { bindingIndex, isChar, type Key } from '../input.ts';
@@ -49,10 +49,14 @@ export class QuickConnectionsDrill extends DrillScreen {
     return phase === 'pairs' || phase === 'links' ? 100 : null;
   }
 
-  status(): string {
+  status(now: number): string {
     const s = this.state;
     if (s.phase === 'done') return '';
     if (s.phase === 'open') return `Check ${s.index + 1}/2`;
+    if (s.grace) {
+      const endMs = s.phase === 'pairs' ? 30_000 : CONNECTIONS_SPRINT_MS;
+      return 'Finish in ' + clock(Math.max(0, s.startedAtMs + endMs + CONNECTIONS_GRACE_MS - now));
+    }
     return clock(CONNECTIONS_SPRINT_MS - s.elapsedMs);
   }
 
@@ -159,6 +163,7 @@ export class QuickConnectionsDrill extends DrillScreen {
     c.set(x + 3 + textWidth(chars.slice(0, cursor).join('')), y + 6, chars[cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
     if (open) return;
     if (this.invalid) line(7, 'Enter one of the three choices.', p.danger);
+    else if (s.grace) line(7, 'Time up · finish this one', p.accent);
     else if (now - s.itemAtMs < 900) line(7, s.feedback, s.streak ? p.accent : p.danger);
     if (s.phase === 'links' && s.streak >= 2) line(8, `Next clue · ${connectionItem(s, 1)?.clue}`, p.muted);
     line(10, `Linked ${m.solved} · Median ${median} · Streak ${s.streak}`, p.muted);

@@ -17,6 +17,8 @@ export interface VelocityRushState {
   pack: VelocityPack;
   /** `beat` is the frozen gap before the untimed final check. */
   phase: 'idle' | 'rush' | 'beat' | 'final' | 'done';
+  /** True during the brief post-timer window to finish the active problem. */
+  grace: boolean;
   sample: boolean;
   seed: number;
   startedAtMs: number;
@@ -40,6 +42,8 @@ export interface VelocityRushState {
 }
 
 export const VELOCITY_RUSH_MS = 90_000;
+/** Extra time after the rush clock hits zero to finish the active problem. */
+export const VELOCITY_GRACE_MS = 5_000;
 export const VELOCITY_SAMPLE_ITEMS = 8;
 /** Pace is always measured over the last 12 seconds; the first window doubles as the warm-up. */
 export const VELOCITY_WINDOW_MS = 12_000;
@@ -47,7 +51,7 @@ const SAMPLE_TRACE_SOLVES = 3;
 
 export function createVelocityRushState(sample = false, seed?: number | Rng): VelocityRushState {
   return {
-    pack: 'arithmetic', phase: 'idle', sample, seed: typeof seed === 'number' ? seed >>> 0 : createDrillSeed(seed),
+    pack: 'arithmetic', phase: 'idle', grace: false, sample, seed: typeof seed === 'number' ? seed >>> 0 : createDrillSeed(seed),
     startedAtMs: 0, elapsedMs: 0, itemAtMs: 0, item: null, tier: 0, targetMs: 4_000,
     attempts: 0, solved: 0, streak: 0, bestStreak: 0, correction: '',
     solveTimes: [], solveWeights: [], trace: [], finalCheck: null,
@@ -142,7 +146,7 @@ export function isVelocityPaceReady({ sample, elapsedMs, solveTimes }: VelocityR
   return elapsedMs >= VELOCITY_WINDOW_MS || (sample && solveTimes.length >= SAMPLE_TRACE_SOLVES);
 }
 
-const enterBeat = (state: VelocityRushState): VelocityRushState => ({ ...state, phase: 'beat', item: null, correction: '' });
+const enterBeat = (state: VelocityRushState): VelocityRushState => ({ ...state, phase: 'beat', grace: false, item: null, correction: '' });
 
 /** Leave the beat: draw and arm the untimed check. Time spent in the beat is not counted. */
 export function startVelocityFinal(state: VelocityRushState, now: number): VelocityRushState {
@@ -161,13 +165,17 @@ export function tickVelocityRush(state: VelocityRushState, now: number): Velocit
   if (isVelocityPaceReady(next) && (!lastPoint || rushElapsed - lastPoint.atMs >= 1000)) {
     next.trace = [...state.trace, { atMs: rushElapsed, pace: velocityPace(next) }];
   }
-  return !state.sample && elapsedMs >= VELOCITY_RUSH_MS
-    ? enterBeat(next) : next;
+  if (!state.sample && elapsedMs >= VELOCITY_RUSH_MS) {
+    return state.item && elapsedMs < VELOCITY_RUSH_MS + VELOCITY_GRACE_MS
+      ? { ...next, grace: true }
+      : enterBeat(next);
+  }
+  return next;
 }
 
 export function setVelocityPack(state: VelocityRushState, pack: VelocityPack, now: number): VelocityRushState {
   const next = tickVelocityRush(state, now);
-  if (next.pack === pack || (next.phase !== 'idle' && next.phase !== 'rush')) return next;
+  if (next.pack === pack || next.grace || (next.phase !== 'idle' && next.phase !== 'rush')) return next;
   return next.phase === 'idle' ? { ...next, pack } : nextItem({ ...next, pack, correction: '' }, now);
 }
 
@@ -199,6 +207,7 @@ export function answerVelocityRush(
       ? [item.choices[answer.choice], item.choices[item.correctIndex]] : [String(answer.exact), String(item.answer)];
     return { ...updated, phase: 'done', finalCheck: { given, answer: right, correct } };
   }
+  if (next.grace) return enterBeat(updated);
   return next.sample && updated.attempts === VELOCITY_SAMPLE_ITEMS - 1 ? enterBeat(updated) : nextItem(updated, now);
 }
 

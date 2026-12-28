@@ -451,6 +451,8 @@ export type ConnectionPhase = 'pairs' | 'links' | 'open';
 export interface QuickConnectionsState {
   /** `beat` is the frozen gap before `nextPhase`. */
   phase: 'idle' | ConnectionPhase | 'beat' | 'done';
+  /** True during the brief post-timer window to finish the active clue. */
+  grace: boolean;
   nextPhase: ConnectionPhase;
   sample: boolean;
   decks: readonly (readonly ConnectionItem[])[];
@@ -471,6 +473,8 @@ const SAMPLE_CHOICES_PER_PHASE = 3;
 /** Nobody reads a clue and answers faster than this: such a key was meant for the item before. */
 export const CONNECTIONS_MIN_RT_MS = 80;
 export const CONNECTIONS_SPRINT_MS = LINKS_END_MS;
+/** Extra time after a timed phase clock hits zero to finish the active clue. */
+export const CONNECTIONS_GRACE_MS = 5_000;
 
 const SEEN_KEY = 'brimmeline.wordBridgeSeen.v1';
 const MAX_SEEN = 240;
@@ -513,7 +517,7 @@ export function createQuickConnectionsState(
   const choiceItem = (clue: string, answer: string, explanation: string, a: string, b: string): ConnectionItem =>
     ({ clue, answer, explanation, choices: shuffle([answer, a, b]) });
   return {
-    phase: 'idle', nextPhase: 'pairs', sample, index: 0, startedAtMs: 0, itemAtMs: 0, elapsedMs: 0, revealed: false,
+    phase: 'idle', grace: false, nextPhase: 'pairs', sample, index: 0, startedAtMs: 0, itemAtMs: 0, elapsedMs: 0, revealed: false,
     streak: 0, bestStreak: 0, results: [], feedback: '',
     decks: [
       orderDeck(PAIRS.map(([clue, answer, a, b]) => choiceItem(`${clue} + ?`, answer, `${clue} + ${answer}`, a, b))),
@@ -538,12 +542,13 @@ export function tickQuickConnections(state: QuickConnectionsState, now: number):
   const elapsedMs = Math.max(state.elapsedMs, now - state.startedAtMs);
   if (state.sample || state.phase === 'open') return { ...state, elapsedMs };
   const endMs = state.phase === 'pairs' ? PAIRS_MS : LINKS_END_MS;
-  return elapsedMs < endMs ? { ...state, elapsedMs }
-    : enterBeat({ ...state, elapsedMs: endMs }, state.phase === 'pairs' ? 'links' : 'open');
+  if (elapsedMs < endMs) return { ...state, elapsedMs };
+  if (elapsedMs < endMs + CONNECTIONS_GRACE_MS) return { ...state, elapsedMs: endMs, grace: true };
+  return enterBeat({ ...state, elapsedMs: endMs }, state.phase === 'pairs' ? 'links' : 'open');
 }
 
 const enterBeat = (state: QuickConnectionsState, nextPhase: ConnectionPhase): QuickConnectionsState =>
-  ({ ...state, phase: 'beat', nextPhase, index: 0, revealed: false, feedback: '' });
+  ({ ...state, phase: 'beat', grace: false, nextPhase, index: 0, revealed: false, feedback: '' });
 
 /** Leave the beat: the next clue appears and its clock starts now. */
 export function startConnectionPhase(state: QuickConnectionsState, now: number): QuickConnectionsState {
@@ -580,6 +585,7 @@ export function answerQuickConnections(
     results: [...next.results, { phase: next.phase, correct, rtMs: Math.max(CONNECTIONS_MIN_RT_MS, now - next.itemAtMs) }],
   };
   if (open && index === 2) return { ...answered, phase: 'done' };
+  if (next.grace) return enterBeat(answered, next.phase === 'pairs' ? 'links' : 'open');
   if (next.sample && !open && index === SAMPLE_CHOICES_PER_PHASE) {
     return enterBeat(answered, next.phase === 'pairs' ? 'links' : 'open');
   }

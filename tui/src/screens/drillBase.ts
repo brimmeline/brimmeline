@@ -50,6 +50,11 @@ export abstract class DrillScreen implements Screen {
   abstract finished(): boolean;
   /** Summary built with the core summarize function; earlyExit = !finished(). */
   abstract summary(now: number): DrillSummary;
+
+  protected completionLabel(now: number): string {
+    return this.summary(now).metricLabel;
+  }
+
   abstract body(c: Canvas, area: Rect, now: number): void;
   /** Returns true when the key was consumed. */
   abstract handle(k: Key, now: number): boolean;
@@ -144,7 +149,7 @@ export abstract class DrillScreen implements Screen {
     } else if (done) {
       const prefix = ' Done · ';
       const suffix = ' · Enter to continue ';
-      const metric = truncate(this.summary(now).metricLabel, c.width - textWidth(prefix + suffix));
+      const metric = truncate(this.completionLabel(now), c.width - textWidth(prefix + suffix));
       const msg = prefix + metric + suffix;
       c.center(0, c.width, messageY, msg, { fg: p.onAccent, bg: p.accent, attr: BOLD });
     }

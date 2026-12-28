@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +34,7 @@ try {
   mkdirSync(dirname(outFile), { recursive: true });
   writeFileSync(outFile, entry.code);
   chmodSync(outFile, 0o755);
+  copyFileSync(join(root, 'data', 'glove-dat.bin'), join(root, 'dist', 'glove-dat.bin'));
   const kb = (Buffer.byteLength(entry.code) / 1024).toFixed(1);
   console.log(`✓ ${relative(process.cwd(), outFile) || outFile} · ${kb} KiB · ${entry.moduleIds.length} modules · ${Math.round(performance.now() - started)} ms`);
 } finally {

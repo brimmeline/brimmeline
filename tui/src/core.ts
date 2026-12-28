@@ -7,6 +7,7 @@ export * from '../../app/src/core/types.ts';
 export * from '../../app/src/core/analytics.ts';
 export * from '../../app/src/core/articles.ts';
 export * from '../../app/src/core/babbleBurst.ts';
+export * from '../../app/src/core/divergence.ts';
 export * from '../../app/src/core/catalog.ts';
 export * from '../../app/src/core/ignition.ts';
 export * from '../../app/src/core/impromptuBrief.ts';

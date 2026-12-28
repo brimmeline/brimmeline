@@ -1,4 +1,5 @@
 import { createDrillSeed, drawDrillRandom } from './drillRandom';
+import { isCloseLink, scoreDivergence, type DivergenceTable } from './divergence';
 import { percentile } from './probe';
 import type { DrillSummary, Rng } from './types';
 
@@ -57,7 +58,7 @@ export interface BabbleEntry {
 }
 
 /** How long a half-typed word may still be filed to the round that just ended. */
-export const BABBLE_GRACE_MS = 2_000;
+export const BABBLE_GRACE_MS = 5_000;
 
 export interface BabbleBurstState {
   /** `grace` holds an ended round open for a draft; `beat` is the frozen gap before the next round. */
@@ -154,15 +155,25 @@ export function startNextBabbleRound(state: BabbleBurstState, now: number): Babb
     ? { ...state, phase: 'live', round: state.round + 1, roundStartedAtMs: now, unfinished: '' } : state;
 }
 
-export function submitBabbleEntry(state: BabbleBurstState, text: string, now: number): BabbleBurstState {
+export function submitBabbleEntry(
+  state: BabbleBurstState,
+  text: string,
+  now: number,
+  divergenceTable?: DivergenceTable | null,
+): BabbleBurstState {
   const entry = tidy(text);
   if (!entry) return tickBabbleBurst(state, now);
   const next = tickBabbleBurst(startBabbleBurst(state, now), now, entry);
   if (next.phase !== 'live' && next.phase !== 'grace') return next;
   const normalized = entry.normalize('NFKC').toLowerCase();
   const previous = next.entries.at(-1);
-  const linked = next.round === 1 && previous?.round === 1
-    && (normalized === previous.normalized || ASSOCIATIONS.some((group) => group.has(normalized) && group.has(previous.normalized)));
+  let linked = false;
+  if (next.round === 1 && previous?.round === 1) {
+    const semanticLink = isCloseLink(divergenceTable, previous.text, entry);
+    linked = semanticLink !== null
+      ? semanticLink
+      : normalized === previous.normalized || ASSOCIATIONS.some((group) => group.has(normalized) && group.has(previous.normalized));
+  }
   const filed = {
     ...next,
     entries: [...next.entries, { text: entry, normalized, round: next.round, atMs: next.elapsedMs, linked }],
@@ -183,7 +194,7 @@ export function babbleRoundCadence(state: BabbleBurstState, round: number): numb
   return elapsed >= 10_000 ? Math.round(count * 60_000 / elapsed) : 0;
 }
 
-export function summarizeBabbleBurst(state: BabbleBurstState) {
+export function summarizeBabbleBurst(state: BabbleBurstState, divergenceTable?: DivergenceTable | null) {
   const [r1Count, r2Count, r3Count] = [0, 1, 2].map((round) => state.entries.filter((entry) => entry.round === round).length);
   const totalCount = state.entries.length;
   const uniqueCount = new Set(state.entries.map((entry) => entry.normalized)).size;
@@ -193,9 +204,21 @@ export function summarizeBabbleBurst(state: BabbleBurstState) {
     return previous.round === entry.round ? [entry.atMs - previous.atMs] : [];
   }).sort((a, b) => a - b);
   const medianGapMs = gaps.length ? Math.round(percentile(gaps, 0.5)) : 0;
+  const round2Texts = state.entries.filter((entry) => entry.round === 1).map((entry) => entry.text);
+  const divergence = scoreDivergence(divergenceTable, round2Texts);
+  const metrics: Record<string, number> = { uniqueCount, totalCount, r1Count, r2Count, r3Count, entriesPerMin, medianGapMs };
+  if (divergence.score !== null) {
+    metrics.divergenceScore = divergence.score;
+    metrics.divergenceWords = divergence.scoredCount;
+  }
+  const metricLabel = [
+    `${totalCount} ${totalCount === 1 ? 'entry' : 'entries'}`,
+    `${uniqueCount} unique`,
+    divergence.score !== null && `Divergence ${divergence.score}`,
+  ].filter(Boolean).join(' · ');
   return {
     drillId: 'babble-burst', durationSec: Math.round(state.elapsedMs / 1000), earlyExit: state.phase !== 'done',
-    metricLabel: `${totalCount} ${totalCount === 1 ? 'entry' : 'entries'} · ${uniqueCount} unique`,
-    metrics: { uniqueCount, totalCount, r1Count, r2Count, r3Count, entriesPerMin, medianGapMs },
+    metricLabel,
+    metrics,
   } satisfies DrillSummary;
 }

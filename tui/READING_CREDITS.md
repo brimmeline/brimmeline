@@ -16,3 +16,15 @@ or for the Brimmeline name.
 | Anne Elliot on Advice | Jane Austen, [*Persuasion*](https://www.gutenberg.org/ebooks/105). |
 | Speak Your Latent Conviction | Ralph Waldo Emerson, [“Self-Reliance”](https://www.gutenberg.org/ebooks/2944) (1841). |
 | The Hours We Lose | Seneca, *Moral Letters to Lucilius*, Letter I, translated by Thomas Morell, [1786 edition](https://www.survivorlibrary.com/library/the_epistles_of_lucius_annaeus_seneca_vol_1.pdf#page=26), vol. I, printed p. 1. Some spelling is modernized and annotation markers are omitted. |
+
+## Word flood · Round 2
+
+The bundled table contains 40,000 quantized 50-dimensional vectors from
+[Stanford NLP GloVe](https://nlp.stanford.edu/projects/glove/) (glove.6B,
+[Public Domain under PDDL v1.0](https://opendatacommons.org/licenses/pddl/1-0/)).
+Jeffrey Pennington, Richard Socher and Christopher D. Manning (2014),
+[GloVe: Global Vectors for Word Representation](https://aclanthology.org/D14-1162/).
+
+The scoring method adapts the Divergent Association Task (DAT) to timed entries
+and phrases. Jay A. Olson et al. (2021), [Naming unrelated words predicts creativity](https://doi.org/10.1073/pnas.2022340118),
+*PNAS* 118(25), e2022340118.

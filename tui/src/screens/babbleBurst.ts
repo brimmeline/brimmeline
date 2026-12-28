@@ -1,10 +1,11 @@
 import { line, lineEdit } from '../lineEdit.ts';
-import { BOLD, type Canvas, truncate } from '../ansi.ts';
+import { BOLD, type Canvas, textWidth, truncate } from '../ansi.ts';
 import {
   BABBLE_GRACE_MS, babbleRoundCadence, babbleRoundThreeText, createBabbleBurstState,
-  startBabbleBurst, startNextBabbleRound, submitBabbleEntry, summarizeBabbleBurst, tickBabbleBurst,
+  scoreDivergence, startBabbleBurst, startNextBabbleRound, submitBabbleEntry, summarizeBabbleBurst, tickBabbleBurst,
   type BabbleBurstState, type DrillSummary,
 } from '../core.ts';
+import { getDivergenceTable } from '../divergence.ts';
 import { isPrintable, type Key } from '../input.ts';
 import { clock, type Hint, progress, type Rect } from '../ui.ts';
 import { DrillScreen } from './drillBase.ts';
@@ -25,7 +26,12 @@ export class BabbleBurstDrill extends DrillScreen {
   }
 
   summary(): DrillSummary {
-    return summarizeBabbleBurst(this.state);
+    return summarizeBabbleBurst(this.state, getDivergenceTable());
+  }
+
+  protected override completionLabel(): string {
+    // Keep only counts in the footer. The body shows the score and farthest pair.
+    return summarizeBabbleBurst(this.state).metricLabel;
   }
 
   private transition(next: BabbleBurstState): void {
@@ -80,7 +86,7 @@ export class BabbleBurstDrill extends DrillScreen {
     }
     if (k.name === 'enter') {
       const text = this.field.chars.join('');
-      if (text.trim()) this.transition(submitBabbleEntry(s, text, now));
+      if (text.trim()) this.transition(submitBabbleEntry(s, text, now, getDivergenceTable()));
       this.clearDraft();
     } else return lineEdit(this.field, k);
     return true;
@@ -100,6 +106,13 @@ export class BabbleBurstDrill extends DrillScreen {
     c.center(x, w, y + 1, `${s.entries.length} total   ·   ${rates.join('   ')}`, { fg: p.body });
 
     if (this.finished()) {
+      const jumps = s.entries.filter(entry => entry.round === 1).map(entry => entry.text);
+      const { score, scoredCount, farthestPair } = scoreDivergence(getDivergenceTable(), jumps);
+      if (score !== null) {
+        const label = `Divergence ${score}/100 · ${scoredCount} words`;
+        const pair = farthestPair ? ` · Farthest: ${farthestPair.a} ↔ ${farthestPair.b}` : '';
+        c.center(x, w, y + 2, textWidth(label + pair) <= w ? label + pair : label, { fg: p.good, attr: BOLD });
+      }
       const ideas = babbleRoundThreeText(s);
       const lines: string[] = [];
       for (const idea of ideas.split('\n')) {
@@ -125,7 +138,10 @@ export class BabbleBurstDrill extends DrillScreen {
       ? `Jump to a word unrelated to “${truncate(last.text, w - 30)}”` : 'Type any word to start this round';
     c.center(x, w, y + 4, prompt, { fg: p.accent, attr: BOLD });
     if (beat) {
-      c.center(x, w, y + 6, round === 1 ? 'Keep jumping to unrelated words.' : 'Any angle counts. Start thinking now.', { fg: p.body });
+      if (round === 1 && getDivergenceTable()) {
+        c.center(x, w, y + 6, 'Divergence measures how far apart your jumps are.', { fg: p.body });
+        c.center(x, w, y + 7, 'Scored locally from 0 to 100.', { fg: p.body });
+      } else c.center(x, w, y + 6, round === 1 ? 'Keep jumping to unrelated words.' : 'Any angle counts. Start thinking now.', { fg: p.body });
       c.center(x, w, y + 8, 'Space to continue', { fg: p.accent, attr: BOLD });
       return;
     }

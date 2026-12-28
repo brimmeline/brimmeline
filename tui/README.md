@@ -144,6 +144,16 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 | Ignition breath | Read the safety check first; Space to begin seated or resume, P to pause |
 | Running count | Space starts; C switches cards/symbols and restarts the current count. At a probe, J K L ; choose, or type a signed number and press Enter. Keep a second count from level 4 |
 
+### Word flood scoring
+
+In Round 2, jump between unrelated words or multi-word phrases. A close-link cue
+compares consecutive entries. The **divergence score (0–100)** averages the semantic
+distance across all pairs of distinct recognized entries. Higher scores mean the
+entries are farther apart in meaning. You need at least three recognized entries.
+
+Scoring runs offline using 40,000 bundled GloVe word vectors. A phrase counts as
+one entry, combining its recognized words. No text is sent to a scoring service.
+
 ### Before/after reaction time (optional, B)
 
 Press **B** before you start an exercise, routine, or sequence to measure two-choice reaction time

@@ -4,7 +4,7 @@ import type { App } from '../app.ts';
 import {
   resolveKeybindings,
   answerVelocityRush, createVelocityRushState, setVelocityPack, startVelocityFinal, startVelocityRush,
-  summarizeVelocityRush, tickVelocityRush, velocityItemTargetMs, VELOCITY_RUSH_MS, VELOCITY_WINDOW_MS,
+  summarizeVelocityRush, tickVelocityRush, velocityItemTargetMs, VELOCITY_GRACE_MS, VELOCITY_RUSH_MS, VELOCITY_WINDOW_MS,
   type DrillSummary, type VelocityItem,
 } from '../core.ts';
 import { bindingIndex, isChar, type Key } from '../input.ts';
@@ -68,10 +68,11 @@ export class VelocityRushDrill extends DrillScreen {
     return this.state.phase === 'rush' ? 100 : null;
   }
 
-  status(): string {
+  status(now: number): string {
     const phase = this.state.phase;
     if (phase === 'final') return 'Untimed';
     if (phase === 'done') return '';
+    if (this.state.grace) return 'Finish in ' + clock(Math.max(0, this.state.startedAtMs + VELOCITY_RUSH_MS + VELOCITY_GRACE_MS - now));
     return clock(VELOCITY_RUSH_MS - this.state.elapsedMs);
   }
 
@@ -209,7 +210,9 @@ export class VelocityRushDrill extends DrillScreen {
           c.text(end + 1, y + 6, choice, { fg: p.ink, attr: BOLD });
         });
       } else note(y + 6, 'Solve in your head · Space to reveal');
-      if (s.correction) {
+      if (s.grace) {
+        c.center(x, w, y + 8, 'Time up · finish this one', { fg: p.accent });
+      } else if (s.correction) {
         const text = `${this.correct ? 'Correct' : 'Miss'} · ${s.correction}`;
         c.center(x, w, y + 8, truncate(text, w), { fg: now - this.answerAt < 900 ? this.correct ? p.good : p.danger : p.muted });
       }
