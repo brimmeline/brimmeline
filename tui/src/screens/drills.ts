@@ -5,6 +5,7 @@ import { BabbleBurstDrill } from './babbleBurst.ts';
 import { IgnitionDrill } from './ignition.ts';
 import { ImpromptuBriefDrill } from './impromptuBrief.ts';
 import { QuickConnectionsDrill } from './quickConnections.ts';
+import { PacedReadingDrill } from './reading.ts';
 import { ReadRetellDrill } from './readRetell.ts';
 import { RunningCountDrill } from './runningCount.ts';
 import { SpatialGridDrill } from './spatialGrid.ts';
@@ -18,6 +19,7 @@ const FACTORIES: Record<StateShifterDrillId, new (app: App, now: number) => Dril
   'babble-burst': BabbleBurstDrill,
   'spatial-grid': SpatialGridDrill,
   ignition: IgnitionDrill,
+  reading: PacedReadingDrill,
   'running-count': RunningCountDrill,
 };
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -60,8 +60,9 @@ test('each routine starts all of its drill screens and saves a v2 record through
   }
 });
 
-test('at 60×20 the eight numbered exercises match the shared launcher order', (t) => {
+test('at 60×20 the nine numbered exercises match the shared launcher order', (t) => {
   const app = terminal(t);
+  assert.equal(TERMINAL_DRILLS.length, 9);
   assert.deepEqual(TERMINAL_DRILLS, ACTIVE_DRILL_IDS);
   const rows = render(app).split('\n');
   assert.ok(rows.findIndex((row) => row.includes('keys')) < rows.findIndex((row) => row.includes('EXERCISES ·')));
@@ -122,6 +123,7 @@ test('at 60×20 the launcher advertises History and the before/after check on bo
 test('at 60×20 the launcher builds and saves a custom sequence', (t) => {
   const app = terminal(t);
   press(app, '\x1b[F'); // End
+  press(app, 'k');
   let page = render(app);
   assert.match(page, /▸\s+8\s+Running count/);
   press(app, 'a');
@@ -146,7 +148,7 @@ test('at 60×20 the launcher builds and saves a custom sequence', (t) => {
 
 test('at 60×20 Finish lets a long run review every exercise before and after saving', (t) => {
   const app = terminal(t);
-  const plan = [...TERMINAL_DRILLS.slice(0, 4), ...TERMINAL_DRILLS];
+  const plan = [...TERMINAL_DRILLS.slice(0, 3), ...TERMINAL_DRILLS];
   app.startRun(plan);
   for (const _id of plan) press(app, '\t');
   assert.equal(currentStage(app.run!).kind, 'finish');
@@ -405,7 +407,7 @@ test('launcher readline navigation and default Vim shortcuts keep History on Y',
   press(app, '\x06');
   assert.match(render(app), /Before a call/);
   press(app, '\x02\x05');
-  assert.match(render(app), /▸\s+8\s/);
+  assert.match(render(app), /▸\s+9\s/);
   press(app, '\x01jjk');
   assert.match(render(app), /▸\s+2\s/);
   press(app, 'l');
@@ -544,7 +546,7 @@ test('Word flood scores phrases and keeps results readable through History at 60
   const app = terminal(t);
   app.startRun(['babble-burst']);
   press(app, ' ', 1000);
-  const second = waitAtInterlude(app, 31_000, /Divergence measures how far apart/);
+  const second = waitAtInterlude(app, 31_000, /Scored across every pair/);
   press(app, ' red car\rblue car\r', second);
   assert.match(render(app, second), /Close link/);
   press(app, 'ocean\r', second + 1000);
@@ -566,4 +568,77 @@ test('Word flood scores phrases and keeps results readable through History at 60
   const history = render(app);
   assert.match(history, /Session history/);
   assert.ok(history.includes(summary.metricLabel), history);
+});
+
+test('reading at 60×20 cycles built-ins and saves pace and auto-ramp', t => {
+  const app = terminal(t);
+  press(app, '9');
+  const page = render(app);
+  assert.match(page, /Henry David Thoreau/);
+  assert.match(page, /0 \/ \d+ words · 0% complete/);
+  assert.match(page, /150 WPM · Auto-ramp off/);
+  press(app, 'k');
+  assert.match(render(app), /155 WPM/);
+  press(app, 'j\x10\x0e\x1b[A\x1b[B');
+  assert.match(render(app), /150 WPM/);
+  press(app, 'kan');
+  assert.match(render(app), /Herman Melville[\s\S]*155 WPM · Auto-ramp on/);
+  press(app, ' ', 1000);
+  assert.match(render(app, 31_000), /160 WPM/);
+  press(app, '\x06', 31_000);
+  assert.equal(app.run!.drillSummaries[0].earlyExit, true);
+  app.startRun(['reading']);
+  assert.match(render(app), /160 WPM · Auto-ramp on/);
+});
+
+test('--read loads text and Markdown, rejects unreadable input and accepts stdin syntax', async t => {
+  const { parseArgs, loadReadingArticle } = await import('./index.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'reading-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'My notes.md');
+  assert.equal(parseArgs(['--read', file]).readFile, file);
+  assert.equal(parseArgs(['--read=-']).readFile, '-');
+  assert.throws(() => parseArgs(['--read']), /FILE/);
+  await assert.rejects(loadReadingArticle(file), /ENOENT/);
+  for (const text of [' ', '...', '\0binary']) {
+    writeFileSync(file, text);
+    await assert.rejects(loadReadingArticle(file));
+  }
+  writeFileSync(file, 'One two three.');
+  assert.equal((await loadReadingArticle(file)).title, 'My notes');
+  writeFileSync(file, '# Morning\n\nOne two three.');
+  assert.equal((await loadReadingArticle(file)).title, 'Morning');
+});
+
+test('custom reading pauses, restarts a sentence and reports active effort only', t => {
+  const app = terminal(t);
+  app.savePrefs({ measureBeforeAfter: true });
+  app.startRun(['reading'], { id: 'custom', title: 'Practice', subtitle: 'Local file', paragraphs: ['One two three. Four five.'] });
+  press(app, 'n ', 1000);
+  press(app, ' ', 1500);
+  const paused = render(app, 1500);
+  assert.match(paused, /Practice[\s\S]*2 \/ 5 words/);
+  assert.equal(render(app, 6500), paused);
+  press(app, 'h', 6500);
+  assert.match(render(app, 6500), /0 \/ 5 words/);
+  press(app, ' ', 6500);
+  press(app, '\x02', 7000);
+  assert.match(render(app, 7000), /0 \/ 5 words/);
+  assert.match(render(app, 30_000), /100% complete/);
+  press(app, '\r', 31_000);
+  const summary = app.run!.drillSummaries[0];
+  assert.equal(summary.earlyExit, false);
+  assert.equal(summary.durationSec, 3);
+  assert.deepEqual(summary.metrics, { wordsRead: 9, averageWpm: 180, endWpm: 150, percent: 100 });
+});
+
+test('Word flood explains missing divergence with two recognized words', t => {
+  const app = terminal(t);
+  app.startRun(['babble-burst']);
+  press(app, ' ', 1000);
+  const second = waitAtInterlude(app, 31_000, /Next · Round 2/);
+  press(app, ' ocean\rchair\r', second);
+  const third = waitAtInterlude(app, second + 30_000, /Next · Round 3/);
+  press(app, ' ', third);
+  assert.match(render(app, third + 30_000), /Round 2 divergence needs at least 3 recognized words/);
 });

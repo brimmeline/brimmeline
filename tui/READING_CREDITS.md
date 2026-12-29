@@ -28,3 +28,16 @@ Jeffrey Pennington, Richard Socher and Christopher D. Manning (2014),
 The scoring method adapts the Divergent Association Task (DAT) to timed entries
 and phrases. Jay A. Olson et al. (2021), [Naming unrelated words predicts creativity](https://doi.org/10.1073/pnas.2022340118),
 *PNAS* 118(25), e2022340118.
+
+## Paced read aloud
+
+The six long passages come from Project Gutenberg.
+
+| Author | Work | Project Gutenberg |
+| --- | --- | --- |
+| Henry David Thoreau | *Walden* (1854) | [#205](https://www.gutenberg.org/ebooks/205) |
+| Herman Melville | *Moby-Dick; or, The Whale* (1851) | [#2701](https://www.gutenberg.org/ebooks/2701) |
+| Mary Wollstonecraft Shelley | *Frankenstein; or, The Modern Prometheus* (1818) | [#84](https://www.gutenberg.org/ebooks/84) |
+| John Muir | *The Mountains of California* (1894) | [#10012](https://www.gutenberg.org/ebooks/10012) |
+| Frederick Douglass | *Narrative of the Life of Frederick Douglass* (1845) | [#23](https://www.gutenberg.org/ebooks/23) |
+| Marcus Aurelius | *Meditations* (trans. George W. Chrystal, 1902) | [#55317](https://www.gutenberg.org/ebooks/55317) |

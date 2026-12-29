@@ -14,7 +14,6 @@ export type InputCapability = 'keyboard' | 'touch' | 'voice';
 export type InputMethod = 'keyboard' | 'touch';
 
 export type ClassicDrillId =
-  | 'reading'
   | 'mental-math'
   | 'cyclic-sighing'
   | 'typing'
@@ -31,7 +30,8 @@ export type StateShifterDrillId =
   | 'babble-burst'
   | 'spatial-grid'
   | 'ignition'
-  | 'running-count';
+  | 'running-count'
+  | 'reading';
 
 export type DrillId = ClassicDrillId | StateShifterDrillId;
 

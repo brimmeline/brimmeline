@@ -121,7 +121,7 @@ export function createBabbleBurstState(sample = false, seed?: number | Rng): Bab
     phase: 'idle', roundStartedAtMs: 0, elapsedMs: 0, roundMs: sample ? 12_000 : 30_000, round: 0,
     prompts: [
       BABBLE_CATEGORY_PROMPTS[indices[0]],
-      'Jump to a word with no obvious link',
+      'Type words as unrelated to each other as possible',
       BABBLE_ANGLE_PROMPTS[indices[1]],
     ],
     entries: [], unfinished: '',

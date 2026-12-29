@@ -11,12 +11,13 @@ import { drawPlate, PlateSim } from './braillePlate.ts';
 import {
   appendSession, completeDrill, completeProbe, createRun, currentStage, finishEarly, loadLicense, loadPreferences, loadSessions,
   resolveTheme, savePreferences, toRecord,
-  type DrillSummary, type ProbeSummary, type Run, type RunPlan, type SessionRecord, type UserPreferences,
+  type ReadingArticle, type DrillSummary, type ProbeSummary, type Run, type RunPlan, type SessionRecord, type UserPreferences,
 } from './core.ts';
 import { isCtrl, parseKeys, type Key } from './input.ts';
 import { createDrillScreen } from './screens/drills.ts';
 import { FinishScreen } from './screens/finish.ts';
 import { HistoryScreen } from './screens/history.ts';
+import { PacedReadingDrill } from './screens/reading.ts';
 import { LauncherScreen } from './screens/launcher.ts';
 import { ProbeScreen } from './screens/probe.ts';
 import { ReadinessScreen } from './screens/readiness.ts';
@@ -121,6 +122,7 @@ export class App {
     this.output.off('resize', this.onResize);
     if (this.input.isTTY) this.input.setRawMode(false);
     this.input.pause();
+    if (this.input !== process.stdin) this.input.destroy();
     this.output.write(TERM.reset + TERM.wrapOn + TERM.showCursor + TERM.altScreenOff);
   }
 
@@ -292,8 +294,8 @@ export class App {
 
   /* ------------------------------ run flow ------------------------------- */
 
-  startRun(plan: RunPlan): void {
-    this.run = createRun(plan, this.prefs.measureBeforeAfter, {
+  startRun(plan: RunPlan, article?: ReadingArticle): void {
+    this.run = createRun(plan, !article && this.prefs.measureBeforeAfter, {
       nowIso: () => new Date().toISOString(),
       nextId: () => randomUUID(),
     });
@@ -301,7 +303,8 @@ export class App {
     if (typeof plan === 'string') this.savePrefs({ lastRoutineId: plan });
     else if (plan.length > 1) this.savePrefs({ lastCustomDrills: [...plan] });
     else this.savePrefs({ lastExerciseId: plan[0] });
-    if (this.run.measure) this.show(new ReadinessScreen(this));
+    if (article) this.show(new PacedReadingDrill(this, performance.now(), article));
+    else if (this.run.measure) this.show(new ReadinessScreen(this));
     else this.enterStage();
   }
 

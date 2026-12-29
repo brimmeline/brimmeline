@@ -12,7 +12,7 @@ export interface Rect {
 export type Hint = readonly [key: string, label: string];
 
 export const SHORT_NAMES: Record<DrillId, string> = {
-  reading: 'Reading',
+  reading: 'Read aloud',
   'mental-math': 'Math',
   'cyclic-sighing': 'Sighing',
   typing: 'Typing',

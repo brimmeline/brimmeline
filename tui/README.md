@@ -1,7 +1,7 @@
 # brimmeline — Brimmeline in the terminal
 
 An ANSI TUI companion to [brimmeline.com](https://brimmeline.com). It uses the **same engine**
-(`app/src/core/`) for the eight exercises, all six routines, the session runner, optional
+(`app/src/core/`) for the nine exercises, all six routines, the session runner, optional
 before-and-after reaction time, and v2 session backups. The CLI has no third-party runtime
 dependencies and works offline by default. Polar activation and cross-device session sync are optional.
 
@@ -93,7 +93,7 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 | ← → | Switch Exercises / Routines |
 | ↑ ↓ (Tab / Shift+Tab) | Move through the current list |
 | Enter / Space | Start the highlighted item |
-| 1–8 | Start a numbered exercise in Exercises |
+| 1-9 | Start a numbered exercise in Exercises |
 | 1–6 | Start a numbered routine in Routines |
 | A | Add the highlighted exercise to the custom sequence |
 | Backspace | Remove the last exercise from the sequence |
@@ -143,6 +143,28 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 | Spatial grid | Space starts; Q W E / A S D / Z X C choose cells directly, or use arrows and Enter |
 | Ignition breath | Read the safety check first; Space to begin seated or resume, P to pause |
 | Running count | Space starts; C switches cards/symbols and restarts the current count. At a probe, J K L ; choose, or type a signed number and press Enter. Keep a second count from level 4 |
+| Paced read aloud | Space plays or pauses. ↑ ↓ change pace, ← restarts the sentence, A toggles auto-ramp and N cycles built-in passages. |
+
+### Paced read aloud
+
+Press **9** in Exercises to choose from six long passages. Follow the highlighted
+word and use the sentence below it for context. Adjust the pace by 5 WPM
+(100 to 280) with ↑ ↓, Vim k/j or Ctrl+P/N. Auto-ramp adds 5 WPM every 45 words.
+Use ←, Vim h or Ctrl+B to repeat the sentence. Enter finishes the exercise.
+The summary counts words read, including repeats, and excludes pauses from play time.
+
+Use `brimmeline --read FILE` to open your own UTF-8 text or Markdown directly.
+The first heading supplies the title when available. Otherwise a file uses its
+name without the extension. N is disabled for custom text.
+
+```sh
+brimmeline --read article.txt
+brimmeline --read notes.md
+pbpaste | brimmeline --read -
+```
+
+The last command reads the macOS clipboard through stdin. Piped input requires
+a controlling terminal at `/dev/tty` for the keyboard controls.
 
 ### Word flood scoring
 
@@ -246,7 +268,7 @@ node --test                      # or: npm test
   matches `exportSessionsJson` byte for byte, two-way import with the web app, legacy normalization,
   and rejection of invalid records.
 - `src/routineScreens.test.ts` checks that all six routines reach Finish and save v2 records, that
-  eight exercise number keys work on Exercises, routine number keys work on Routines, and custom
+  nine exercise number keys work on Exercises, routine number keys work on Routines, and custom
   sequences save from the compact launcher. It also checks scrolling and resizing Finish, and drill timing for Ignition breath,
   Arithmetic ramp, Word bridge, and Running count.
 

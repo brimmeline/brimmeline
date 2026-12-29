@@ -13,6 +13,7 @@ const sharedSources = new Set([
   'app/src/core/impromptuBrief.ts',
   'app/src/core/isoDay.ts',
   'app/src/core/keybindings.ts',
+  'app/src/core/longPassages.ts',
   'app/src/core/mentalMath.ts',
   'app/src/core/probe.ts',
   'app/src/core/quickConnections.ts',

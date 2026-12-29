@@ -3,18 +3,19 @@ import type { DrillId, DrillMeta, RoutineDefinition, RoutineId, StateShifterDril
 /** Launcher order and number shortcuts, shared by the web and terminal apps. */
 export const ACTIVE_DRILL_IDS: readonly StateShifterDrillId[] = [
   'velocity-rush', 'quick-connections', 'spatial-grid', 'ignition',
-  'read-retell', 'babble-burst', 'impromptu-brief', 'running-count',
+  'read-retell', 'babble-burst', 'impromptu-brief', 'running-count', 'reading',
 ];
 
 /** Retired IDs stay here so older backups still have names and valid summaries. */
 export const DRILLS: Record<DrillId, DrillMeta> = {
   reading: {
     id: 'reading',
-    name: 'Paced aloud reading',
-    shortDesc: 'Read a full passage aloud with a single-word pacer.',
-    targetDurationSec: 120,
+    name: 'Paced read aloud',
+    shortDesc: 'Read full articles, newsletters, or long passages aloud with a single-word pacer, adjustable WPM, and your Reading queue.',
+    targetDurationSec: 240,
     inputs: ['keyboard', 'touch', 'voice'],
-    availableInM2a: false,
+    availableInM2a: true,
+    set: 'state-shifter',
   },
   'mental-math': {
     id: 'mental-math',

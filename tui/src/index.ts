@@ -2,11 +2,15 @@
  * brimmeline — the terminal companion to the Brimmeline web app.
  * Zero dependencies: Node built-ins + app/src/core, bundled into one file.
  */
-import { readFileSync } from 'node:fs';
+import { parse } from 'node:path';
+import { buffer } from 'node:stream/consumers';
+import { ReadStream } from 'node:tty';
+import { openSync, readFileSync } from 'node:fs';
 import pkg from '../package.json' with { type: 'json' };
 import { Canvas, canvasToString } from './ansi.ts';
 import { App } from './app.ts';
 import { drawPlate, PlateSim, SETTLE_MS } from './braillePlate.ts';
+import { createCustomArticle, parsePastedNewsletter, type ReadingArticle } from './core.ts';
 import { exportSessionsJson, loadLicense, loadPreferences, importSessionsJson, loadSessions, SESSIONS_STORAGE_KEY } from './core.ts';
 import { defaultDataDir, FileStorage } from './storage.ts';
 import { activateLicense, canSyncLicense, deactivateLicense, maskedKey, sessionCount, syncNow } from './sync.ts';
@@ -14,10 +18,12 @@ import { DAYLIGHT, NIGHT } from './theme.ts';
 
 const VERSION: string = pkg.version;
 
-const HELP = `brimmeline ${VERSION} — a short warm-up for words, numbers and attention, in your terminal.
+const HELP = `brimmeline ${VERSION} · a short warm-up for words, numbers and attention, in your terminal.
 
 Usage
   brimmeline                 open the launcher (needs an interactive terminal)
+  brimmeline --read FILE     start Paced read aloud with a text or Markdown file
+  brimmeline --read -        read UTF-8 text from stdin, then use /dev/tty for keys
   brimmeline --plate-demo    print a settled Braille Chladni plate and exit
              [=0..4|scatter|n,m]   choose a preset, scatter, or a custom (n, m) mode
   brimmeline --export        print all sessions as a v2 backup JSON (web-app compatible)
@@ -37,7 +43,7 @@ Options
 
 Launcher keys
   ←→ switch Exercises / Routines · ↑↓ select · Enter / Space start selection
-  1-8 start an exercise · 1-6 start a routine (in Routines)
+  1-9 start an exercise · 1-6 start a routine (in Routines)
   A add to sequence · ⌫ remove last · R run sequence · ? show keys
   B before/after reaction time · Y history · Z plate-only mode · [ ] plate mode · Shift+K kick
   U sync & license (offline by default)
@@ -58,6 +64,7 @@ interface Args {
   version: boolean;
   plateDemo: string | null;
   exportJson: boolean;
+  readFile?: string;
   importFile: string | null;
   dataDir: string | null;
   theme: 'dark' | 'light' | undefined;
@@ -88,6 +95,12 @@ export function parseArgs(argv: readonly string[]): Args {
           args.key = inline ?? (next && !next.startsWith('-') ? argv[++i] : process.env.BRIMMELINE_LICENSE_KEY);
         }
         break;
+      case '--read': {
+        const file = inline ?? argv[++i];
+        if (!file || (!inline && file !== '-' && file.startsWith('-'))) throw new Error('--read requires FILE or - for stdin.');
+        args.readFile = file;
+        break;
+      }
       case '--export': args.exportJson = true; break;
       case '--import': args.importFile = inline ?? argv[++i] ?? null; break;
       case '--data-dir': args.dataDir = inline ?? argv[++i] ?? null; break;
@@ -162,6 +175,22 @@ async function licenseCommand(storage: FileStorage, args: Args): Promise<void> {
   }
 }
 
+export async function loadReadingArticle(file: string): Promise<ReadingArticle> {
+  const stdin = file === '-';
+  const bytes = stdin ? await buffer(process.stdin) : readFileSync(file);
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  if (text.includes('\0')) throw new Error('Expected a UTF-8 text file.');
+  const clean = text.replace(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/gu, '');
+  const article = createCustomArticle(clean);
+  if (!article || !article.paragraphs.some(line => /[\p{L}\p{N}]/u.test(line))) {
+    throw new Error('No readable words found.');
+  }
+  const heading = parsePastedNewsletter(clean).sections[0]?.title;
+  const fallback = stdin ? 'Standard input' : parse(file).name.replace(/\p{Cc}/gu, '');
+  const title = heading && heading !== 'Pasted passage' ? heading : fallback;
+  return { ...article, title, subtitle: stdin ? 'From stdin' : 'Local file' };
+}
+
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   let args: Args;
   try {
@@ -198,13 +227,25 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     return;
   }
 
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  let input: NodeJS.ReadStream = process.stdin;
+  let article: ReadingArticle | undefined;
+  if (args.readFile) {
+    try {
+      article = await loadReadingArticle(args.readFile);
+      if (args.readFile === '-') input = new ReadStream(openSync('/dev/tty', 'r'));
+    } catch (error) {
+      process.stderr.write(`--read failed: ${(error as Error).message}\n`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+  if (!input.isTTY || !process.stdout.isTTY) {
     process.stderr.write('brimmeline needs an interactive terminal. Try --help, or --plate-demo for a non-interactive preview.\n');
     process.exitCode = 1;
     return;
   }
 
-  const app = new App({ storage, version: VERSION, input: process.stdin, output: process.stdout, theme: args.theme });
+  const app = new App({ storage, version: VERSION, input, output: process.stdout, theme: args.theme });
   const bail = (code: number, error?: unknown) => {
     app.stop();
     if (error) process.stderr.write(`brimmeline: ${(error as Error)?.stack ?? String(error)}\n`);
@@ -216,7 +257,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   process.on('uncaughtException', (error) => bail(1, error));
   process.on('unhandledRejection', (error) => bail(1, error));
   process.on('exit', () => app.stop());
+  if (article) app.startRun(['reading'], article);
   app.start();
 }
 
-await main();
+if (import.meta.main !== false) await main();

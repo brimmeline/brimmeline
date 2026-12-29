@@ -1,8 +1,9 @@
-import type { ReadingArticle, ReadingState, ReadingWordToken } from './types';
+import type { DrillSummary, ReadingArticle, ReadingState, ReadingWordToken } from './types';
 
 export const MIN_READING_WPM = 100;
 export const MAX_READING_WPM = 280;
 export const DEFAULT_READING_WPM = 150;
+export const READING_SAMPLE_WORDS = 120;
 
 const WPM_STEP = 5;
 const RAMP_INTERVAL = 45;
@@ -117,13 +118,15 @@ export function createReadingState(
   article: ReadingArticle,
   wpm = DEFAULT_READING_WPM,
   autoRamp = false,
+  startIndex = 0,
 ): ReadingState {
   const tokens = tokenizeArticle(article);
+  const clamped = tokens.length === 0 ? 0 : Math.max(0, Math.min(tokens.length - 1, Math.trunc(startIndex)));
   return {
     articleId: article.id,
     title: article.title,
     tokens,
-    currentIndex: 0,
+    currentIndex: clamped,
     wpm: clampReadingWpm(wpm),
     autoRamp,
     playing: false,
@@ -131,6 +134,29 @@ export function createReadingState(
     wordsSinceRamp: 0,
     finished: tokens.length === 0,
   };
+}
+
+/** Trim a long passage to a ~120-word sentence-aligned preview for locked samples. */
+export function sliceReadingSample(article: ReadingArticle, maxWords = READING_SAMPLE_WORDS): ReadingArticle {
+  const tokens = tokenizeArticle(article);
+  if (tokens.length <= maxWords) return article;
+  const maxAllowed = Math.round(maxWords * 1.35);
+  const targetSentence = tokens[Math.min(tokens.length - 1, maxWords - 1)].sentenceIndex;
+  let kept = tokens.filter((t) => t.sentenceIndex <= targetSentence);
+  if (kept.length > maxAllowed && targetSentence > 0) {
+    const prev = tokens.filter((t) => t.sentenceIndex < targetSentence);
+    if (prev.length >= Math.round(maxWords * 0.65)) kept = prev;
+  }
+  if (kept.length > maxAllowed) {
+    kept = tokens.slice(0, maxWords);
+  }
+  const byPara = new Map<number, string[]>();
+  for (const t of kept) {
+    const list = byPara.get(t.paragraphIndex);
+    if (list) list.push(t.text);
+    else byPara.set(t.paragraphIndex, [t.text]);
+  }
+  return { ...article, paragraphs: [...byPara.values()].map((words) => words.join(' ')) };
 }
 
 export function toggleReadingPlay(state: ReadingState): ReadingState {
@@ -189,4 +215,30 @@ export function advanceReadingWord(state: ReadingState): ReadingState {
 
 export function finishReading(state: ReadingState): ReadingState {
   return state.finished ? state : { ...state, finished: true, playing: false };
+}
+
+export function summarizeReading(
+  state: ReadingState,
+  activePlayMs: number,
+  durationSec: number,
+  earlyExit: boolean,
+  totalWordsOverride?: number,
+): DrillSummary {
+  const wordsRead = totalWordsOverride ?? state.wordsReadCount;
+  const averageWpm = activePlayMs >= 2_000 && wordsRead > 0
+    ? Math.round(wordsRead * 60_000 / activePlayMs)
+    : state.wpm;
+  const percent = state.tokens.length
+    ? Math.min(100, Math.round(((state.finished ? state.tokens.length : state.currentIndex) / state.tokens.length) * 100))
+    : 0;
+  const metricLabel = wordsRead > 0
+    ? `${wordsRead} ${wordsRead === 1 ? 'word' : 'words'} · ${averageWpm} WPM avg`
+    : '0 words read';
+  return {
+    drillId: 'reading',
+    durationSec: Math.max(0, Math.round(durationSec)),
+    earlyExit,
+    metricLabel,
+    metrics: { wordsRead, averageWpm, endWpm: state.wpm, percent },
+  };
 }

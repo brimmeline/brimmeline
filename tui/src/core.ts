@@ -14,6 +14,7 @@ export * from '../../app/src/core/impromptuBrief.ts';
 export * from '../../app/src/core/probe.ts';
 export * from '../../app/src/core/quickConnections.ts';
 export * from '../../app/src/core/reading.ts';
+export * from '../../app/src/core/longPassages.ts';
 export * from '../../app/src/core/readRetell.ts';
 export * from '../../app/src/core/runningCount.ts';
 export * from '../../app/src/core/sessionRunner.ts';

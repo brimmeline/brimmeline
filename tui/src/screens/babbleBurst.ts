@@ -113,6 +113,7 @@ export class BabbleBurstDrill extends DrillScreen {
         const pair = farthestPair ? ` · Farthest: ${farthestPair.a} ↔ ${farthestPair.b}` : '';
         c.center(x, w, y + 2, textWidth(label + pair) <= w ? label + pair : label, { fg: p.good, attr: BOLD });
       }
+      else c.center(x, w, y + 2, 'Round 2 divergence needs at least 3 recognized words.', { fg: p.muted });
       const ideas = babbleRoundThreeText(s);
       const lines: string[] = [];
       for (const idea of ideas.split('\n')) {
@@ -134,14 +135,15 @@ export class BabbleBurstDrill extends DrillScreen {
     const last = s.entries.at(-1);
     const title = `${beat ? 'Next · ' : ''}Round ${round + 1} · ${ROUNDS[round]}`;
     c.center(x, w, y + 3, title, { fg: p.body });
-    const prompt = round !== 1 ? s.prompts[round] : last
-      ? `Jump to a word unrelated to “${truncate(last.text, w - 30)}”` : 'Type any word to start this round';
+    const prompt = round === 1
+      ? 'Type words unrelated to all others in this round'
+      : s.prompts[round];
     c.center(x, w, y + 4, prompt, { fg: p.accent, attr: BOLD });
     if (beat) {
       if (round === 1 && getDivergenceTable()) {
-        c.center(x, w, y + 6, 'Divergence measures how far apart your jumps are.', { fg: p.body });
-        c.center(x, w, y + 7, 'Scored locally from 0 to 100.', { fg: p.body });
-      } else c.center(x, w, y + 6, round === 1 ? 'Keep jumping to unrelated words.' : 'Any angle counts. Start thinking now.', { fg: p.body });
+        c.center(x, w, y + 6, 'Scored across every pair you type in Round 2.', { fg: p.body });
+        c.center(x, w, y + 7, 'Computed locally from 0 to 100; phrases count.', { fg: p.body });
+      } else c.center(x, w, y + 6, round === 1 ? 'Keep each word far from every other word this round.' : 'Any angle counts. Start thinking now.', { fg: p.body });
       c.center(x, w, y + 8, 'Space to continue', { fg: p.accent, attr: BOLD });
       return;
     }

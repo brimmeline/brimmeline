@@ -6,10 +6,10 @@ import { navigationKey, type Key } from '../input.ts';
 import { clock, type Hint, hintRows, hints, keycap, section, SHORT_NAMES, wordmark } from '../ui.ts';
 
 type Tab = 'exercises' | 'routines';
-const NAV: Hint[] = [['←→', 'tabs'], ['↑↓', 'select'], ['Enter', 'start'], ['?', 'keys']];
+const navigation = (tab: Tab): Hint[] => [['←→', 'tabs'], ['↑↓', 'select'], [tab === 'exercises' ? '1-9' : '1-6', 'start'], ['?', 'keys']];
 const plateKeys = (vim: boolean): Hint[] => [[vim ? '⇧K' : 'K', 'kick'], ['[ ]', 'mode'], ['S', 'scatter'], ['Z', 'plate only']];
 const KEYS = (plate: Hint[]): Hint[] => [
-  ['1–8', 'exercise'], ['1–6', 'routine tab'], ['Enter / Space', 'start selection'],
+  ['1-9', 'exercise'], ['1–6', 'routine tab'], ['Enter / Space', 'start selection'],
   ['A', 'add to sequence'], ['⌫', 'remove last'], ['R', 'run sequence'],
   ['B', 'before/after reaction time'], ['Y', 'history'], ['U', 'sync & license'], ...plate, ['T', 'theme'], ['Q / Esc', 'quit'],
 ];
@@ -83,7 +83,7 @@ export class LauncherScreen implements Screen {
         this.flash(`Removed ${DRILLS[removed].name}`, now);
       }
     } else if (k.name === 'escape' || ch === 'q') app.quit();
-    else if (/^[1-8]$/u.test(ch)) {
+    else if (/^[1-9]$/u.test(ch)) {
       const index = Number(ch) - 1;
       if (this.tab === 'routines' && index >= ROUTINES.length) return;
       this.selected = index;
@@ -161,10 +161,11 @@ export class LauncherScreen implements Screen {
       const measureLabel = measure ? 'Reaction time on' : 'Reaction time off';
       const measureX = x + leftW - 4 - textWidth(measureLabel);
       c.text(keycap(c, measureX, 4, 'B', p, measure) + 1, 4, measureLabel, { fg: measure ? p.accent : p.muted });
+      const NAV = navigation(this.tab);
       const used = hints(c, { x, y: 5, w: leftW, h: hintRows(leftW, NAV) }, NAV, p);
       let y = 6 + used;
       const size = this.tab === 'routines' ? ROUTINES.length : ACTIVE_DRILL_IDS.length;
-      const visible = Math.min(size, c.height - y - 4);
+      const visible = Math.min(size, c.height - y - 3);
       const offset = Math.max(0, Math.min(this.selected - visible + 1, size - visible));
       const label = this.tab === 'routines' ? 'Routines' : 'Exercises';
       section(c, x, y++, leftW, visible === size ? `${label} · ${size}` : `${label} · ${offset + 1}–${offset + visible} of ${size}`, p);
@@ -179,7 +180,7 @@ export class LauncherScreen implements Screen {
         }
       }
 
-      y++;
+      if (y + 2 < c.height) y++;
       section(c, x, y++, leftW, this.sequence.length ? `Sequence · ${this.sequence.length}` : 'Sequence', p);
       const sequenceText = this.sequence.length
         ? `R run · ${this.sequence.map((id) => SHORT_NAMES[id]).join(' → ')}`
