@@ -98,7 +98,7 @@ export class SpatialGridDrill extends DrillScreen {
     const stats = `Span ${s.span} · Peak ${s.peakSpan || '—'} · Clean ${clean}/${s.records.length} · Streak ${s.streak}`;
     if (this.finished() || s.phase === 'beat') {
       const y = area.y + Math.floor(area.h / 2) - 2;
-      c.center(x, w, y, this.finished() ? 'Spatial grid complete' : 'Phase 2 · Ordered path', { fg: p.accent, attr: BOLD });
+      c.center(x, w, y, this.finished() ? 'No. 03: Orientation complete' : 'Phase 2 · Ordered path', { fg: p.accent, attr: BOLD });
       c.center(x, w, y + 2, this.finished() ? stats : 'Watch each cell light up, then repeat in exact order.', { fg: p.ink });
       c.center(x, w, y + 4, this.finished()
         ? `${s.cellsCleared} cells · Best streak ${s.bestStreak}`

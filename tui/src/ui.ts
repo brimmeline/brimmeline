@@ -12,7 +12,7 @@ export interface Rect {
 export type Hint = readonly [key: string, label: string];
 
 export const SHORT_NAMES: Record<DrillId, string> = {
-  reading: 'Read aloud',
+  reading: 'Diction',
   'mental-math': 'Math',
   'cyclic-sighing': 'Sighing',
   typing: 'Typing',
@@ -20,14 +20,14 @@ export const SHORT_NAMES: Record<DrillId, string> = {
   'verbal-fluency': 'Fluency',
   'trail-making': 'Trails',
   'n-back': '2-back',
-  ignition: 'Ignition',
-  'babble-burst': 'Word flood',
-  'spatial-grid': 'Grid',
-  'read-retell': 'Read & Retell',
-  'impromptu-brief': 'Speaking',
-  'velocity-rush': 'Arithmetic ramp',
-  'quick-connections': 'Word bridge',
-  'running-count': 'Running count',
+  ignition: 'Breath',
+  'babble-burst': 'Fluency',
+  'spatial-grid': 'Orientation',
+  'read-retell': 'Synthesis',
+  'impromptu-brief': 'Rhetoric',
+  'velocity-rush': 'Arithmetic',
+  'quick-connections': 'Association',
+  'running-count': 'Vigilance',
 };
 
 export function clock(ms: number): string {

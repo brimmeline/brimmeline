@@ -75,7 +75,7 @@ screen that isn't taking typed text or using T as a bound answer key.
 Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 `~/.config/brimmeline/preferences.json`):
 
-- **Layout presets (`1–4`):** QWERTY, Colemak, Dvorak, and Numpad grid, or remap the Spatial grid
+- **Layout presets (`1–4`):** QWERTY, Colemak, Dvorak, and Numpad grid, or remap No. 03: Orientation
   (9 keys), Left / Right (2 keys), and Choices (4 keys) individually (`G`, `L`, `C`), or reset (`R`).
 - **Vim navigation (`V`):** On by default. Use `h/j/k/l` for left/down/up/right where available.
   With Vim off, **K** kicks the plate and **H** toggles Zen keys without Shift.
@@ -135,17 +135,17 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 
 | Drill | Keys |
 | --- | --- |
-| Read, retell, extend | Space starts, pauses the pacer, or marks keywords; ← → scroll when paused; R peeks, C changes the connective |
-| Impromptu brief | Space plans, speaks, or marks beats; F changes structure, Y edits a private prompt, Enter moves to the objection; W toggles whisper mode |
-| Arithmetic ramp | Space starts or reveals; J K L choose. M switches to Estimate (F/J or 1/2). E toggles direct entry: digits, minus, Backspace, Enter. Ends with one untimed check |
-| Word bridge | Space starts. Type a displayed choice or fill it with 1–3, then Enter. For the two untimed links, Enter reveals the answer, then J marks a hit and K a miss |
-| Word flood | Type or Space to start; Enter adds an entry, ← → edit, Ctrl+U clears. ↑ ↓ scroll the final ideas |
-| Spatial grid | Space starts; Q W E / A S D / Z X C choose cells directly, or use arrows and Enter |
-| Ignition breath | Read the safety check first; Space to begin seated or resume, P to pause |
-| Running count | Space starts; C switches cards/symbols and restarts the current count. At a probe, J K L ; choose, or type a signed number and press Enter. Keep a second count from level 4 |
-| Paced read aloud | Space plays or pauses. ↑ ↓ change pace, ← restarts the sentence, A toggles auto-ramp and N cycles built-in passages. |
+| No. 01: Arithmetic | Space starts or reveals; J K L choose. M switches to Estimate (F/J or 1/2). E toggles direct entry: digits, minus, Backspace, Enter. Ends with one untimed check |
+| No. 02: Association | Space starts. Type a displayed choice or fill it with 1–3, then Enter. For the two untimed links, Enter reveals the answer, then J marks a hit and K a miss |
+| No. 03: Orientation | Space starts; Q W E / A S D / Z X C choose cells directly, or use arrows and Enter |
+| No. 04: Breath | Read the safety check first; Space to begin seated or resume, P to pause |
+| No. 05: Synthesis | Space starts, pauses the pacer, or marks keywords; ← → scroll when paused; R peeks, C changes the connective |
+| No. 06: Fluency | Type or Space to start; Enter adds an entry, ← → edit, Ctrl+U clears. ↑ ↓ scroll the final ideas |
+| No. 07: Rhetoric | Space plans, speaks, or marks beats; F changes structure, Y edits a private prompt, Enter moves to the objection; W toggles whisper mode |
+| No. 08: Vigilance | Space starts; C switches cards/symbols and restarts the current count. At a probe, J K L ; choose, or type a signed number and press Enter. Keep a second count from level 4 |
+| No. 09: Diction | Space plays or pauses. ↑ ↓ change pace, ← restarts the sentence, A toggles auto-ramp and N cycles built-in passages. |
 
-### Paced read aloud
+### No. 09: Diction
 
 Press **9** in Exercises to choose from six long passages. Follow the highlighted
 word and use the sentence below it for context. Adjust the pace by 5 WPM
@@ -166,7 +166,7 @@ pbpaste | brimmeline --read -
 The last command reads the macOS clipboard through stdin. Piped input requires
 a controlling terminal at `/dev/tty` for the keyboard controls.
 
-### Word flood scoring
+### No. 06: Fluency scoring
 
 In Round 2, jump between unrelated words or multi-word phrases. A close-link cue
 compares consecutive entries. The **divergence score (0–100)** averages the semantic
@@ -269,8 +269,8 @@ node --test                      # or: npm test
   and rejection of invalid records.
 - `src/routineScreens.test.ts` checks that all six routines reach Finish and save v2 records, that
   nine exercise number keys work on Exercises, routine number keys work on Routines, and custom
-  sequences save from the compact launcher. It also checks scrolling and resizing Finish, and drill timing for Ignition breath,
-  Arithmetic ramp, Word bridge, and Running count.
+  sequences save from the compact launcher. It also checks scrolling and resizing Finish, and drill timing for No. 04: Breath,
+  No. 01: Arithmetic, No. 02: Association, and No. 08: Vigilance.
 
 `app/src/core` uses bundler-style extensionless imports. `src/testHooks.ts` registers a small
 `node:module` resolve hook so the tests run on Node's native TypeScript support.

@@ -125,11 +125,11 @@ test('at 60×20 the launcher builds and saves a custom sequence', (t) => {
   press(app, '\x1b[F'); // End
   press(app, 'k');
   let page = render(app);
-  assert.match(page, /▸\s+8\s+Running count/);
+  assert.match(page, /▸\s+8\s+No\. 08: Vigilance/);
   press(app, 'a');
   press(app, '\x1b[A'.repeat(6));
   page = render(app);
-  assert.match(page, /▸\s+2\s+Word bridge/);
+  assert.match(page, /▸\s+2\s+No\. 02: Association/);
   press(app, 'a\x1b[Aa');
   press(app, ' ');
   assert.deepEqual(app.run!.plannedDrills, ['velocity-rush']);
@@ -163,7 +163,7 @@ test('at 60×20 Finish lets a long run review every exercise before and after sa
   assert.deepEqual([...seen], TERMINAL_DRILLS);
   const end = review();
   assert.match(end, /EXERCISES · 11–12 OF 12/);
-  assert.match(end, /Running count.*partial/);
+  assert.match(end, /No\. 08: Vigilance.*partial/);
   assert.match(end, /Peak Level/);
   assert.equal(app.sessions().length, 0);
   press(app, '4');
@@ -201,18 +201,18 @@ test('Finish keeps measured results reviewable when resizing from compact rows t
   press(app, '\x1b[F');
   page = render(app);
   assert.match(page, /EXERCISES · 3–3 OF 3/);
-  assert.match(page.split('\n').slice(2).join('\n'), /Running count/);
+  assert.match(page.split('\n').slice(2).join('\n'), /No\. 08: Vigilance/);
   page = render(app, undefined, 80, 26);
   assert.match(page, /Today.*330→295 ms/);
-  assert.match(page, /┌─ Running count/);
+  assert.match(page, /┌─ No\. 08: Vigilance/);
   press(app, '\x1b[A');
   page = render(app, undefined, 80, 26);
-  assert.match(page, /┌─ Arithmetic ramp/);
-  assert.match(page, /┌─ Word bridge/);
+  assert.match(page, /┌─ No\. 01: Arithmetic/);
+  assert.match(page, /┌─ No\. 02: Association/);
   assert.match(page, /How sharp do you feel now\?/);
 });
 
-test('Ignition requires the seated acknowledgement and pauses the shared exercise clock', (t) => {
+test('No. 04: Breath requires the seated acknowledgement and pauses the shared exercise clock', (t) => {
   const app = terminal(t);
   app.startRun('clear-the-fog');
   const now = performance.now();
@@ -238,7 +238,7 @@ test('Ignition requires the seated acknowledgement and pauses the shared exercis
   assert.deepEqual(currentStage(app.run!), { kind: 'drill', drillId: 'babble-burst' });
 });
 
-test('Arithmetic ramp remembers direct entry and records the untimed final check', (t) => {
+test('No. 01: Arithmetic remembers direct entry and records the untimed final check', (t) => {
   const app = terminal(t);
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
   const start = 1_000;
@@ -270,7 +270,7 @@ test('Arithmetic ramp remembers direct entry and records the untimed final check
   assert.match(summary.metricLabel, /final check missed/);
 });
 
-test('Word bridge clears hints before each open check and separates them from the score', (t) => {
+test('No. 02: Association clears hints before each open check and separates them from the score', (t) => {
   const app = terminal(t);
   app.toggleTheme();
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
@@ -312,7 +312,7 @@ test('Word bridge clears hints before each open check and separates them from th
   assert.ok(!JSON.stringify(summary).includes('my answer'));
 });
 
-test('Word flood waits between rounds and holds results after the final Enter', (t) => {
+test('No. 06: Fluency waits between rounds and holds results after the final Enter', (t) => {
   const app = terminal(t);
   app.startRun(['babble-burst']);
   const start = 1_000;
@@ -340,7 +340,7 @@ test('Word flood waits between rounds and holds results after the final Enter', 
   assert.equal(app.run!.drillSummaries[0].durationSec, 90);
 });
 
-test('Spatial grid holds its ordered-path cue, then runs the real flash sequence', (t) => {
+test('No. 03: Orientation holds its ordered-path cue, then runs the real flash sequence', (t) => {
   const app = terminal(t);
   app.startRun(['spatial-grid']);
   const start = 1_000;
@@ -354,10 +354,10 @@ test('Spatial grid holds its ordered-path cue, then runs the real flash sequence
   const end = path + SPATIAL_TOTAL_MS - SPATIAL_FLASH_PHASE_MS;
   press(app, '\r', end);
   assert.equal(currentStage(app.run!).kind, 'drill', 'an Enter on the deadline does not dismiss the result');
-  assert.match(render(app, end), /Spatial grid complete/);
+  assert.match(render(app, end), /No\. 03: Orientation complete/);
 });
 
-test('Running count flashes distinct deltas, clears both counters, and finishes after its final probe', (t) => {
+test('No. 08: Vigilance flashes distinct deltas, clears both counters, and finishes after its final probe', (t) => {
   const app = terminal(t);
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
   app.startRun(['running-count']);
@@ -463,7 +463,7 @@ test('compact keyboard settings validate custom groups, apply presets and reset'
   press(app, '?');
   assert.match(render(app), /Customize keys/);
   press(app, 'c4v');
-  assert.match(render(app), /789\/456\/123/);
+  assert.match(render(app), /No\. 03: Orientation\s+789\/456\/123/);
   assert.match(render(app), /Esc  Back/);
   press(app, 'laA\r');
   assert.match(render(app), /Invalid keys/);
@@ -479,7 +479,7 @@ test('compact keyboard settings validate custom groups, apply presets and reset'
   assert.match(render(app), /QWE\/ASD\/ZXC/);
 });
 
-test('Spatial grid gives bound keys priority over Vim motion and preserves Ctrl+F', t => {
+test('No. 03: Orientation gives bound keys priority over Vim motion and preserves Ctrl+F', t => {
   const app = terminal(t);
   press(app, '?cgj23456789\r');
   app.startRun(['spatial-grid']);
@@ -533,7 +533,7 @@ test('Colemak E chooses a revealed arithmetic answer and direct entry supports c
   assert.match(render(app, 2600), /-123/);
 });
 
-test('Word flood loads the bundled 40k vocabulary once', async () => {
+test('No. 06: Fluency loads the bundled 40k vocabulary once', async () => {
   const { getDivergenceTable } = await import('./divergence.ts');
   const table = getDivergenceTable();
   assert.ok(table);
@@ -542,7 +542,7 @@ test('Word flood loads the bundled 40k vocabulary once', async () => {
   assert.equal(getDivergenceTable(), table);
 });
 
-test('Word flood scores phrases and keeps results readable through History at 60×20', t => {
+test('No. 06: Fluency scores phrases and keeps results readable through History at 60×20', t => {
   const app = terminal(t);
   app.startRun(['babble-burst']);
   press(app, ' ', 1000);
@@ -632,7 +632,7 @@ test('custom reading pauses, restarts a sentence and reports active effort only'
   assert.deepEqual(summary.metrics, { wordsRead: 9, averageWpm: 180, endWpm: 150, percent: 100 });
 });
 
-test('Word flood explains missing divergence with two recognized words', t => {
+test('No. 06: Fluency explains missing divergence with two recognized words', t => {
   const app = terminal(t);
   app.startRun(['babble-burst']);
   press(app, ' ', 1000);

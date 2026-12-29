@@ -8,7 +8,7 @@ import { isChar, type Key } from '../input.ts';
 import { line, lineEdit } from '../lineEdit.ts';
 
 const groups = [
-  ['g', 'Spatial grid', 'spatialGrid'],
+  ['g', 'No. 03: Orientation', 'spatialGrid'],
   ['l', 'Left / Right', 'leftRight'],
   ['c', 'Choices', 'choices'],
 ] as const;
@@ -62,7 +62,7 @@ export class KeyboardSettings {
     c.text(x, 8, 'In Vim mode use Shift+K to kick (Shift+H hides Zen keys).', { fg: p.muted });
     groups.forEach(([key, label, name], i) => {
       c.text(x, 10 + i, key.toUpperCase() + '  ' + label, { fg: p.body });
-      c.text(x + 20, 10 + i, name === 'spatialGrid' ? formatSpatialGridHint(kb[name]) : kb[name].join('  '), { fg: p.accent });
+      c.text(x + 25, 10 + i, name === 'spatialGrid' ? formatSpatialGridHint(kb[name]) : kb[name].join('  '), { fg: p.accent });
     });
     c.text(x, 16, 'Readline ^A/E ends ^B/F char Alt+B/F word ^U/K/W erase', { fg: p.body });
     if (!this.group) {

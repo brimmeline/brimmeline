@@ -22,7 +22,7 @@ const HELP = `brimmeline ${VERSION} · a short warm-up for words, numbers and at
 
 Usage
   brimmeline                 open the launcher (needs an interactive terminal)
-  brimmeline --read FILE     start Paced read aloud with a text or Markdown file
+  brimmeline --read FILE     start No. 09: Diction with a text or Markdown file
   brimmeline --read -        read UTF-8 text from stdin, then use /dev/tty for keys
   brimmeline --plate-demo    print a settled Braille Chladni plate and exit
              [=0..4|scatter|n,m]   choose a preset, scatter, or a custom (n, m) mode

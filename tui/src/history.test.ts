@@ -64,7 +64,7 @@ test('60×20 partial sessions retain readiness, delta and wrapped metrics', t =>
   s.drillSummaries.push({ drillId: 'quick-connections', durationSec: 40, earlyExit: true, metricLabel: '17 links solved' });
   const page = history(t, [s])();
   assert.match(page, /Wake up[\s\S]*ready 2→4.*Δ −25 ms.*partial/);
-  assert.match(page, /Arithmetic ramp: 32 solved[\s\S]*first round[\s\S]*Word bridge: 17 links solved/);
+  assert.match(page, /Arithmetic: 32 solved[\s\S]*first\s+round[\s\S]*Association: 17 links solved/);
 });
 
 test('60×20 History lists every exercise in a full twelve-step sequence', t => {
@@ -75,7 +75,7 @@ test('60×20 History lists every exercise in a full twelve-step sequence', t => 
     metricLabel: `step ${i + 1}: 24 solved · 92% correct · best streak 9 · final check ✓`,
   }));
   const page = history(t, [s])();
-  assert.equal(page.match(/Arithmetic ramp: step \d+:/g)?.length, 12);
+  assert.equal(page.match(/Arithmetic: step \d+:/g)?.length, 12);
 });
 
 test('60×20 arrows and pages reach every session newest first and retain position across tabs', t => {

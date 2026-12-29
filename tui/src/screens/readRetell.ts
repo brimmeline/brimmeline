@@ -69,7 +69,7 @@ export function beatCard(c: Canvas, area: Rect, p: Palette, label: string, title
   ]);
 }
 
-/* ---------- Read, retell, extend ---------- */
+/* ---------- No. 05: Synthesis ---------- */
 
 function savedArticle({ customArticleText, customArticleTitle }: UserPreferences) {
   const article = customArticleText ? createCustomArticle(customArticleText) : null;

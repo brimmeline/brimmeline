@@ -10,7 +10,7 @@ export const ACTIVE_DRILL_IDS: readonly StateShifterDrillId[] = [
 export const DRILLS: Record<DrillId, DrillMeta> = {
   reading: {
     id: 'reading',
-    name: 'Paced read aloud',
+    name: 'No. 09: Diction',
     shortDesc: 'Read full articles, newsletters, or long passages aloud with a single-word pacer, adjustable WPM, and your Reading queue.',
     targetDurationSec: 240,
     inputs: ['keyboard', 'touch', 'voice'],
@@ -76,7 +76,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'read-retell': {
     id: 'read-retell',
-    name: 'Read, retell, extend',
+    name: 'No. 05: Synthesis',
     shortDesc: 'Read a passage aloud with a pacer, retell it from four keywords, then add two sentences of your own.',
     targetDurationSec: 150,
     inputs: ['keyboard', 'touch', 'voice'],
@@ -85,7 +85,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'impromptu-brief': {
     id: 'impromptu-brief',
-    name: 'Impromptu brief',
+    name: 'No. 07: Rhetoric',
     shortDesc: 'Make a short case along four beats, then adjust on the fly when an objection shows up.',
     targetDurationSec: 120,
     inputs: ['keyboard', 'touch', 'voice'],
@@ -94,7 +94,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'velocity-rush': {
     id: 'velocity-rush',
-    name: 'Arithmetic ramp',
+    name: 'No. 01: Arithmetic',
     shortDesc: 'Mental math that starts easy, speeds up as you settle in, and ends on one untimed check.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
@@ -103,7 +103,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'quick-connections': {
     id: 'quick-connections',
-    name: 'Word bridge',
+    name: 'No. 02: Association',
     shortDesc: 'Find the word connecting two clues (piano / lock → key), finishing with two without choices.',
     targetDurationSec: 110,
     inputs: ['keyboard', 'touch'],
@@ -112,7 +112,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'babble-burst': {
     id: 'babble-burst',
-    name: 'Word flood',
+    name: 'No. 06: Fluency',
     shortDesc: 'Type whatever comes to mind across three 30-second rounds.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
@@ -121,7 +121,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'spatial-grid': {
     id: 'spatial-grid',
-    name: 'Spatial grid',
+    name: 'No. 03: Orientation',
     shortDesc: 'Remember which squares lit up, then replay growing paths on a 3 × 3 grid.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
@@ -130,7 +130,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   ignition: {
     id: 'ignition',
-    name: 'Ignition breath',
+    name: 'No. 04: Breath',
     shortDesc: 'Two short sets of brisk nasal inhales and three firm palm presses.',
     targetDurationSec: 80,
     inputs: ['keyboard', 'touch'],
@@ -139,7 +139,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'running-count': {
     id: 'running-count',
-    name: 'Running count',
+    name: 'No. 08: Vigilance',
     shortDesc: 'Keep a running total as symbols flash by. Higher levels add a second count.',
     targetDurationSec: 75,
     inputs: ['keyboard', 'touch'],
