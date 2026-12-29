@@ -53,6 +53,7 @@ test('each routine starts all of its drill screens and saves a v2 record through
       press(app, '\t');
     }
     assert.equal(currentStage(app.run!).kind, 'finish');
+    assert.ok(render(app).includes(routine.name));
     press(app, '\r');
     const record = app.sessions().find((session) => session.routineId === routine.id)!;
     assert.equal(record.schemaVersion, 2);
@@ -87,7 +88,12 @@ test('routine number keys stay on the Routines tab and the key guide closes safe
   assert.equal(app.run, null);
   press(app, '\x1b');
   press(app, '\x1b[C');
-  assert.match(render(app), /Before a call/);
+  const rows = render(app).split('\n');
+  for (const routine of ROUTINES) {
+    const row = rows.find(line => line.includes(routine.name));
+    assert.ok(row?.includes(`~${routine.estimatedMinutes}m`));
+    assert.ok(!row.includes('…'));
+  }
   press(app, '8');
   assert.equal(app.run, null);
   press(app, '6');
@@ -125,12 +131,13 @@ test('at 60×20 the launcher builds and saves a custom sequence', (t) => {
   press(app, '\x1b[F'); // End
   press(app, 'k');
   let page = render(app);
-  assert.match(page, /▸\s+8\s+No\. 08: Vigilance/);
+  assert.match(page, /▸\s+8\s+Nº 08: VIGILANCE/);
   press(app, 'a');
   press(app, '\x1b[A'.repeat(6));
   page = render(app);
-  assert.match(page, /▸\s+2\s+No\. 02: Association/);
+  assert.match(page, /▸\s+2\s+Nº 02: ASSOCIATION/);
   press(app, 'a\x1b[Aa');
+  assert.match(render(app, performance.now() + 5000), /R run · Nº 08 → Nº 02 → Nº 01/);
   press(app, ' ');
   assert.deepEqual(app.run!.plannedDrills, ['velocity-rush']);
   press(app, '\x1b\x1b');
@@ -163,7 +170,7 @@ test('at 60×20 Finish lets a long run review every exercise before and after sa
   assert.deepEqual([...seen], TERMINAL_DRILLS);
   const end = review();
   assert.match(end, /EXERCISES · 11–12 OF 12/);
-  assert.match(end, /No\. 08: Vigilance.*partial/);
+  assert.match(end, /Nº 08: VIGILANCE.*partial/);
   assert.match(end, /Peak Level/);
   assert.equal(app.sessions().length, 0);
   press(app, '4');
@@ -201,18 +208,18 @@ test('Finish keeps measured results reviewable when resizing from compact rows t
   press(app, '\x1b[F');
   page = render(app);
   assert.match(page, /EXERCISES · 3–3 OF 3/);
-  assert.match(page.split('\n').slice(2).join('\n'), /No\. 08: Vigilance/);
+  assert.match(page.split('\n').slice(2).join('\n'), /Nº 08: VIGILANCE/);
   page = render(app, undefined, 80, 26);
   assert.match(page, /Today.*330→295 ms/);
-  assert.match(page, /┌─ No\. 08: Vigilance/);
+  assert.match(page, /┌─ Nº 08: VIGILANCE/);
   press(app, '\x1b[A');
   page = render(app, undefined, 80, 26);
-  assert.match(page, /┌─ No\. 01: Arithmetic/);
-  assert.match(page, /┌─ No\. 02: Association/);
+  assert.match(page, /┌─ Nº 01: ARITHMETIC/);
+  assert.match(page, /┌─ Nº 02: ASSOCIATION/);
   assert.match(page, /How sharp do you feel now\?/);
 });
 
-test('No. 04: Breath requires the seated acknowledgement and pauses the shared exercise clock', (t) => {
+test('Nº 04: BREATH requires the seated acknowledgement and pauses the shared exercise clock', (t) => {
   const app = terminal(t);
   app.startRun('clear-the-fog');
   const now = performance.now();
@@ -238,7 +245,7 @@ test('No. 04: Breath requires the seated acknowledgement and pauses the shared e
   assert.deepEqual(currentStage(app.run!), { kind: 'drill', drillId: 'babble-burst' });
 });
 
-test('No. 01: Arithmetic remembers direct entry and records the untimed final check', (t) => {
+test('Nº 01: ARITHMETIC remembers direct entry and records the untimed final check', (t) => {
   const app = terminal(t);
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
   const start = 1_000;
@@ -270,7 +277,7 @@ test('No. 01: Arithmetic remembers direct entry and records the untimed final ch
   assert.match(summary.metricLabel, /final check missed/);
 });
 
-test('No. 02: Association clears hints before each open check and separates them from the score', (t) => {
+test('Nº 02: ASSOCIATION clears hints before each open check and separates them from the score', (t) => {
   const app = terminal(t);
   app.toggleTheme();
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
@@ -312,7 +319,7 @@ test('No. 02: Association clears hints before each open check and separates them
   assert.ok(!JSON.stringify(summary).includes('my answer'));
 });
 
-test('No. 06: Fluency waits between rounds and holds results after the final Enter', (t) => {
+test('Nº 06: FLUENCY waits between rounds and holds results after the final Enter', (t) => {
   const app = terminal(t);
   app.startRun(['babble-burst']);
   const start = 1_000;
@@ -340,7 +347,7 @@ test('No. 06: Fluency waits between rounds and holds results after the final Ent
   assert.equal(app.run!.drillSummaries[0].durationSec, 90);
 });
 
-test('No. 03: Orientation holds its ordered-path cue, then runs the real flash sequence', (t) => {
+test('Nº 03: ORIENTATION holds its ordered-path cue, then runs the real flash sequence', (t) => {
   const app = terminal(t);
   app.startRun(['spatial-grid']);
   const start = 1_000;
@@ -354,10 +361,10 @@ test('No. 03: Orientation holds its ordered-path cue, then runs the real flash s
   const end = path + SPATIAL_TOTAL_MS - SPATIAL_FLASH_PHASE_MS;
   press(app, '\r', end);
   assert.equal(currentStage(app.run!).kind, 'drill', 'an Enter on the deadline does not dismiss the result');
-  assert.match(render(app, end), /No\. 03: Orientation complete/);
+  assert.match(render(app, end), /Nº 03: ORIENTATION complete/);
 });
 
-test('No. 08: Vigilance flashes distinct deltas, clears both counters, and finishes after its final probe', (t) => {
+test('Nº 08: VIGILANCE flashes distinct deltas, clears both counters, and finishes after its final probe', (t) => {
   const app = terminal(t);
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
   app.startRun(['running-count']);
@@ -405,13 +412,13 @@ test('launcher readline navigation and default Vim shortcuts keep History on Y',
   press(app, '\x01\x0e\x0e\x10');
   assert.match(render(app), /▸\s+2\s/);
   press(app, '\x06');
-  assert.match(render(app), /Before a call/);
+  assert.match(render(app), /Nº 06: BEFORE A CALL/);
   press(app, '\x02\x05');
   assert.match(render(app), /▸\s+9\s/);
   press(app, '\x01jjk');
   assert.match(render(app), /▸\s+2\s/);
   press(app, 'l');
-  assert.match(render(app), /Before a call/);
+  assert.match(render(app), /Nº 06: BEFORE A CALL/);
   press(app, 'h');
   assert.match(render(app), /▸\s+2\s/);
   press(app, 'Y');
@@ -463,7 +470,7 @@ test('compact keyboard settings validate custom groups, apply presets and reset'
   press(app, '?');
   assert.match(render(app), /Customize keys/);
   press(app, 'c4v');
-  assert.match(render(app), /No\. 03: Orientation\s+789\/456\/123/);
+  assert.match(render(app), /Nº 03: ORIENTATION\s+789\/456\/123/);
   assert.match(render(app), /Esc  Back/);
   press(app, 'laA\r');
   assert.match(render(app), /Invalid keys/);
@@ -479,7 +486,7 @@ test('compact keyboard settings validate custom groups, apply presets and reset'
   assert.match(render(app), /QWE\/ASD\/ZXC/);
 });
 
-test('No. 03: Orientation gives bound keys priority over Vim motion and preserves Ctrl+F', t => {
+test('Nº 03: ORIENTATION gives bound keys priority over Vim motion and preserves Ctrl+F', t => {
   const app = terminal(t);
   press(app, '?cgj23456789\r');
   app.startRun(['spatial-grid']);
@@ -533,7 +540,7 @@ test('Colemak E chooses a revealed arithmetic answer and direct entry supports c
   assert.match(render(app, 2600), /-123/);
 });
 
-test('No. 06: Fluency loads the bundled 40k vocabulary once', async () => {
+test('Nº 06: FLUENCY loads the bundled 40k vocabulary once', async () => {
   const { getDivergenceTable } = await import('./divergence.ts');
   const table = getDivergenceTable();
   assert.ok(table);
@@ -542,7 +549,7 @@ test('No. 06: Fluency loads the bundled 40k vocabulary once', async () => {
   assert.equal(getDivergenceTable(), table);
 });
 
-test('No. 06: Fluency scores phrases and keeps results readable through History at 60×20', t => {
+test('Nº 06: FLUENCY scores phrases and keeps results readable through History at 60×20', t => {
   const app = terminal(t);
   app.startRun(['babble-burst']);
   press(app, ' ', 1000);
@@ -632,7 +639,7 @@ test('custom reading pauses, restarts a sentence and reports active effort only'
   assert.deepEqual(summary.metrics, { wordsRead: 9, averageWpm: 180, endWpm: 150, percent: 100 });
 });
 
-test('No. 06: Fluency explains missing divergence with two recognized words', t => {
+test('Nº 06: FLUENCY explains missing divergence with two recognized words', t => {
   const app = terminal(t);
   app.startRun(['babble-burst']);
   press(app, ' ', 1000);

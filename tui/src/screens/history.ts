@@ -130,13 +130,14 @@ export class HistoryScreen implements Screen {
       });
       const headings = ['Routine', 'Runs', 'Sharper', 'Measured', 'Median Δ'];
       const widths = headings.map((label, i) => Math.max(textWidth(label), ...rows.map(row => textWidth(row[i]))));
+      const gap = widths.reduce((sum, width) => sum + width, 0) + 8 <= w ? 2 : 1;
       for (const row of [headings, ...rows]) {
         if (y >= bottom) break;
         let col = 2;
         row.forEach((value, i) => {
           c.text(col + (i ? widths[i] - textWidth(value) : 0), y, value,
             row === headings ? { fg: p.muted, attr: BOLD } : { fg: row[1] === '0' ? p.dim : p.body });
-          col += widths[i] + 2;
+          col += widths[i] + gap;
         });
         y++;
       }

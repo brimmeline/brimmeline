@@ -167,7 +167,7 @@ export class VelocityRushDrill extends DrillScreen {
     const y = area.y + Math.max(0, Math.floor((area.h - 12) / 2));
     const title = (row: number, text: string) => c.center(x, w, row, text, { fg: p.ink, attr: BOLD });
     const note = (row: number, text: string) => c.center(x, w, row, text, { fg: p.body });
-    const mode = s.pack === 'estimate' ? 'Estimate' : this.exact ? 'Arithmetic · Direct entry' : 'Arithmetic · Solve → Reveal';
+    const mode = s.pack === 'estimate' ? 'Estimate' : this.exact ? 'Nº 01: ARITHMETIC · Direct entry' : 'Nº 01: ARITHMETIC · Solve → Reveal';
     if (s.phase === 'idle') {
       note(y + 1, mode);
       title(y + 3, 'Build pace, then slow down once');

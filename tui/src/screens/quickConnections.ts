@@ -134,7 +134,7 @@ export class QuickConnectionsDrill extends DrillScreen {
     const m = this.summary().metrics;
     const median = m.medianRtMs ? `${m.medianRtMs} ms` : '—';
     if (this.finished()) {
-      line(1, 'No. 02: Association complete', p.accent, BOLD);
+      line(1, 'Nº 02: ASSOCIATION complete', p.accent, BOLD);
       line(3, m.attempts ? `${m.solved}/${m.attempts} linked · ${Math.round(m.accuracy * 100)}% clean` : 'No scored links');
       line(5, `Median ${median} · Best streak ${m.bestStreak}`);
       line(7, `Self-checks · ${m.selfChecksHit}/${m.selfChecks}`, p.muted);

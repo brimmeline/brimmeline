@@ -3,7 +3,7 @@ import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
 import { resolveKeybindings, ACTIVE_DRILL_IDS, DRILLS, isActiveDrillId, ROUTINES, type StateShifterDrillId } from '../core.ts';
 import { navigationKey, type Key } from '../input.ts';
-import { clock, type Hint, hintRows, hints, keycap, section, SHORT_NAMES, wordmark } from '../ui.ts';
+import { clock, exerciseSequence, type Hint, hintRows, hints, keycap, section, wordmark } from '../ui.ts';
 
 type Tab = 'exercises' | 'routines';
 const navigation = (tab: Tab): Hint[] => [['←→', 'tabs'], ['↑↓', 'select'], [tab === 'exercises' ? '1-9' : '1-6', 'start'], ['?', 'keys']];
@@ -172,7 +172,8 @@ export class LauncherScreen implements Screen {
       for (let i = offset; i < offset + visible; i++) {
         if (this.tab === 'routines') {
           const r = ROUTINES[i];
-          this.row(c, x, y++, leftW, this.selected === i, r.shortcutKey, r.name, r.steps.map((id) => SHORT_NAMES[id]).join(' → '), `~${r.estimatedMinutes}m`);
+          const duration = `~${r.estimatedMinutes}m`;
+          this.row(c, x, y++, leftW, this.selected === i, r.shortcutKey, r.name, exerciseSequence(r.steps, leftW - 30 - textWidth(duration)), duration);
         } else {
           const id = ACTIVE_DRILL_IDS[i];
           const inSequence = this.sequence.filter((step) => step === id).length;
@@ -183,7 +184,7 @@ export class LauncherScreen implements Screen {
       if (y + 2 < c.height) y++;
       section(c, x, y++, leftW, this.sequence.length ? `Sequence · ${this.sequence.length}` : 'Sequence', p);
       const sequenceText = this.sequence.length
-        ? `R run · ${this.sequence.map((id) => SHORT_NAMES[id]).join(' → ')}`
+        ? `R run · ${exerciseSequence(this.sequence, leftW - 10)}`
         : 'A add · ⌫ remove · R run';
       c.text(x + 2, y++, truncate(this.notice?.text ?? sequenceText, leftW - 2), { fg: this.notice ? p.accent : p.muted });
       if (y + 1 < c.height) {

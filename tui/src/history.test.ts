@@ -53,7 +53,7 @@ test('60×20 empty History opens Sessions and explains how to get reaction resul
   assert.match(chart, /No comparable before\/after reaction times yet/);
   assert.match(chart, /Press B on the launcher/);
   assert.doesNotMatch(chart, /SAMPLE|→\d+ ms/);
-  assert.match(show(right), /Wake up\s+0\s+0\s+0\s+—/);
+  assert.match(show(right), /Nº 02: WAKE UP\s+0\s+0\s+0\s+—/);
   assert.equal(show(left), chart);
 });
 
@@ -63,8 +63,8 @@ test('60×20 partial sessions retain readiness, delta and wrapped metrics', t =>
   s.drillSummaries[0].metricLabel = '32 solved with 94% accuracy in the first round';
   s.drillSummaries.push({ drillId: 'quick-connections', durationSec: 40, earlyExit: true, metricLabel: '17 links solved' });
   const page = history(t, [s])();
-  assert.match(page, /Wake up[\s\S]*ready 2→4.*Δ −25 ms.*partial/);
-  assert.match(page, /Arithmetic: 32 solved[\s\S]*first\s+round[\s\S]*Association: 17 links solved/);
+  assert.match(page, /Nº 02: WAKE UP[\s\S]*ready 2→4.*Δ −25 ms.*partial/);
+  assert.match(page, /Nº 01: ARITHMETIC: 32 solved[\s\S]*first\s+round[\s\S]*Nº 02: ASSOCIATION: 17 links solved/);
 });
 
 test('60×20 History lists every exercise in a full twelve-step sequence', t => {
@@ -75,7 +75,7 @@ test('60×20 History lists every exercise in a full twelve-step sequence', t => 
     metricLabel: `step ${i + 1}: 24 solved · 92% correct · best streak 9 · final check ✓`,
   }));
   const page = history(t, [s])();
-  assert.equal(page.match(/Arithmetic: step \d+:/g)?.length, 12);
+  assert.equal(page.match(/Nº 01: ARITHMETIC: step \d+:/g)?.length, 12);
 });
 
 test('60×20 arrows and pages reach every session newest first and retain position across tabs', t => {
@@ -111,7 +111,7 @@ test('60×20 Reaction takes latest six measured pairs and Routines shows full st
   const stats = show(right);
   for (const routine of ROUTINES) assert.ok(stats.includes(routine.name));
   assert.match(stats, /Runs\s+Sharper\s+Measured\s+Median Δ/);
-  assert.match(stats, /Wake up\s+123\s+123\s+122\s+−25 ms/);
+  assert.match(stats, /Nº 02: WAKE UP\s+123\s+123\s+122\s+−25 ms/);
 });
 
 test('mixed-height pages account for wrapped labels and repeated keys between frames', t => {

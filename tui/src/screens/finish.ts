@@ -6,7 +6,7 @@ import {
   type Run, type SessionRecord,
 } from '../core.ts';
 import { navigationKey, isChar, type Key } from '../input.ts';
-import { dumbbell, type DumbbellRow, footer, header, type Hint, keycap, secondsLabel, section } from '../ui.ts';
+import { dumbbell, type DumbbellRow, exerciseSequence, footer, header, type Hint, keycap, secondsLabel, section } from '../ui.ts';
 import { readinessScale } from './readiness.ts';
 
 function formatValue(value: number | null, unit: string): string {
@@ -84,7 +84,11 @@ export class FinishScreen implements Screen {
     const record = this.saved?.record ?? toRecord(run, null, 'keyboard', { nowIso: () => new Date().toISOString() });
     const sessions = this.saved?.sessions ?? [...app.sessions().filter((s) => s.id !== record.id), record];
 
-    header(c, p, run.earlyExit ? 'Session ended early' : 'Session complete', describeRunPlan(run.routineId, run.plannedDrills));
+    const title = run.earlyExit ? 'Session ended early' : 'Session complete';
+    const plan = describeRunPlan(run.routineId, run.plannedDrills);
+    const space = c.width - textWidth(title) - 8;
+    header(c, p, title, !run.routineId && textWidth(plan) > space
+      ? exerciseSequence(run.plannedDrills, space) : plan);
     const hintsList: Hint[] = this.saved
       ? [['Enter', 'back to launcher'], ['Y', 'history'], ['Z', 'plate'], ['Q', 'quit']]
       : [['1-5', 'rate & save'], ['Enter', 'save without rating']];

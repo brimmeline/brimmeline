@@ -10,7 +10,7 @@ export const ACTIVE_DRILL_IDS: readonly StateShifterDrillId[] = [
 export const DRILLS: Record<DrillId, DrillMeta> = {
   reading: {
     id: 'reading',
-    name: 'No. 09: Diction',
+    name: 'Nº 09: DICTION',
     shortDesc: 'Read full articles, newsletters, or long passages aloud with a single-word pacer, adjustable WPM, and your Reading queue.',
     targetDurationSec: 240,
     inputs: ['keyboard', 'touch', 'voice'],
@@ -76,7 +76,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'read-retell': {
     id: 'read-retell',
-    name: 'No. 05: Synthesis',
+    name: 'Nº 05: SYNTHESIS',
     shortDesc: 'Read a passage aloud with a pacer, retell it from four keywords, then add two sentences of your own.',
     targetDurationSec: 150,
     inputs: ['keyboard', 'touch', 'voice'],
@@ -85,7 +85,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'impromptu-brief': {
     id: 'impromptu-brief',
-    name: 'No. 07: Rhetoric',
+    name: 'Nº 07: RHETORIC',
     shortDesc: 'Make a short case along four beats, then adjust on the fly when an objection shows up.',
     targetDurationSec: 120,
     inputs: ['keyboard', 'touch', 'voice'],
@@ -94,7 +94,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'velocity-rush': {
     id: 'velocity-rush',
-    name: 'No. 01: Arithmetic',
+    name: 'Nº 01: ARITHMETIC',
     shortDesc: 'Mental math that starts easy, speeds up as you settle in, and ends on one untimed check.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
@@ -103,7 +103,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'quick-connections': {
     id: 'quick-connections',
-    name: 'No. 02: Association',
+    name: 'Nº 02: ASSOCIATION',
     shortDesc: 'Find the word connecting two clues (piano / lock → key), finishing with two without choices.',
     targetDurationSec: 110,
     inputs: ['keyboard', 'touch'],
@@ -112,7 +112,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'babble-burst': {
     id: 'babble-burst',
-    name: 'No. 06: Fluency',
+    name: 'Nº 06: FLUENCY',
     shortDesc: 'Type whatever comes to mind across three 30-second rounds.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
@@ -121,7 +121,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'spatial-grid': {
     id: 'spatial-grid',
-    name: 'No. 03: Orientation',
+    name: 'Nº 03: ORIENTATION',
     shortDesc: 'Remember which squares lit up, then replay growing paths on a 3 × 3 grid.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
@@ -130,7 +130,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   ignition: {
     id: 'ignition',
-    name: 'No. 04: Breath',
+    name: 'Nº 04: BREATH',
     shortDesc: 'Two short sets of brisk nasal inhales and three firm palm presses.',
     targetDurationSec: 80,
     inputs: ['keyboard', 'touch'],
@@ -139,7 +139,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'running-count': {
     id: 'running-count',
-    name: 'No. 08: Vigilance',
+    name: 'Nº 08: VIGILANCE',
     shortDesc: 'Keep a running total as symbols flash by. Higher levels add a second count.',
     targetDurationSec: 75,
     inputs: ['keyboard', 'touch'],
@@ -189,7 +189,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'find-words',
-    name: 'Find my words',
+    name: 'Nº 01: FIND MY WORDS',
     shortcutKey: '1',
     tagline: 'Get words moving.',
     whenToUse: 'When you are about to write or speak and words feel slow to show up.',
@@ -201,7 +201,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'wake-up',
-    name: 'Wake up',
+    name: 'Nº 02: WAKE UP',
     shortcutKey: '2',
     tagline: 'Get up to speed.',
     whenToUse: 'For slow mornings when your head feels a step behind.',
@@ -213,7 +213,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'settle-down',
-    name: 'Settle down',
+    name: 'Nº 03: SETTLE DOWN',
     shortcutKey: '3',
     tagline: 'Give one thing your attention.',
     whenToUse: 'When your attention is scattered or you keep bouncing between tabs.',
@@ -225,7 +225,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'hold-thought',
-    name: 'Hold a thought',
+    name: 'Nº 04: HOLD A THOUGHT',
     shortcutKey: '4',
     tagline: 'Keep the next step in view.',
     whenToUse: 'Before work where you need to juggle several details at once.',
@@ -237,7 +237,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'clear-the-fog',
-    name: 'Clear the fog',
+    name: 'Nº 05: CLEAR THE FOG',
     shortcutKey: '5',
     tagline: 'Get moving and find your focus.',
     whenToUse: 'For a groggy morning or an afternoon slump.',
@@ -249,7 +249,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'before-a-call',
-    name: 'Before a call',
+    name: 'Nº 06: BEFORE A CALL',
     shortcutKey: '6',
     tagline: 'Practice getting a point across.',
     whenToUse: 'Before a pitch, interview, or tough conversation.',

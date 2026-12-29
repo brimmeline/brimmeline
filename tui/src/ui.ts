@@ -1,5 +1,5 @@
 import { BOLD, type Canvas, textWidth, truncate } from './ansi.ts';
-import type { DrillId } from './core.ts';
+import { DRILLS, type DrillId } from './core.ts';
 import type { Palette } from './theme.ts';
 
 export interface Rect {
@@ -12,7 +12,7 @@ export interface Rect {
 export type Hint = readonly [key: string, label: string];
 
 export const SHORT_NAMES: Record<DrillId, string> = {
-  reading: 'Diction',
+  reading: DRILLS.reading.name,
   'mental-math': 'Math',
   'cyclic-sighing': 'Sighing',
   typing: 'Typing',
@@ -20,15 +20,25 @@ export const SHORT_NAMES: Record<DrillId, string> = {
   'verbal-fluency': 'Fluency',
   'trail-making': 'Trails',
   'n-back': '2-back',
-  ignition: 'Breath',
-  'babble-burst': 'Fluency',
-  'spatial-grid': 'Orientation',
-  'read-retell': 'Synthesis',
-  'impromptu-brief': 'Rhetoric',
-  'velocity-rush': 'Arithmetic',
-  'quick-connections': 'Association',
-  'running-count': 'Vigilance',
+  ignition: DRILLS.ignition.name,
+  'babble-burst': DRILLS['babble-burst'].name,
+  'spatial-grid': DRILLS['spatial-grid'].name,
+  'read-retell': DRILLS['read-retell'].name,
+  'impromptu-brief': DRILLS['impromptu-brief'].name,
+  'velocity-rush': DRILLS['velocity-rush'].name,
+  'quick-connections': DRILLS['quick-connections'].name,
+  'running-count': DRILLS['running-count'].name,
 };
+
+export function exerciseSequence(ids: readonly DrillId[], width: number): string {
+  const names = ids.map(id => SHORT_NAMES[id]);
+  const full = names.join(' → ');
+  if (textWidth(full) <= width) return full;
+  const numbers = names.map(name => name.split(':')[0]);
+  const compact = numbers.join(' → ');
+  if (textWidth(compact) <= width) return compact;
+  return 'Nº ' + numbers.map(number => number.replace(/^Nº /, '')).join('→');
+}
 
 export function clock(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
