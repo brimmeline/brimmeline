@@ -189,7 +189,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'find-words',
-    name: 'Nº 01: FIND MY WORDS',
+    name: 'Rº 01: FIND MY WORDS',
     shortcutKey: '1',
     tagline: 'Get words moving.',
     whenToUse: 'When you are about to write or speak and words feel slow to show up.',
@@ -201,7 +201,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'wake-up',
-    name: 'Nº 02: WAKE UP',
+    name: 'Rº 02: WAKE UP',
     shortcutKey: '2',
     tagline: 'Get up to speed.',
     whenToUse: 'For slow mornings when your head feels a step behind.',
@@ -213,7 +213,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'settle-down',
-    name: 'Nº 03: SETTLE DOWN',
+    name: 'Rº 03: SETTLE DOWN',
     shortcutKey: '3',
     tagline: 'Give one thing your attention.',
     whenToUse: 'When your attention is scattered or you keep bouncing between tabs.',
@@ -225,7 +225,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'hold-thought',
-    name: 'Nº 04: HOLD A THOUGHT',
+    name: 'Rº 04: HOLD A THOUGHT',
     shortcutKey: '4',
     tagline: 'Keep the next step in view.',
     whenToUse: 'Before work where you need to juggle several details at once.',
@@ -237,7 +237,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'clear-the-fog',
-    name: 'Nº 05: CLEAR THE FOG',
+    name: 'Rº 05: CLEAR THE FOG',
     shortcutKey: '5',
     tagline: 'Get moving and find your focus.',
     whenToUse: 'For a groggy morning or an afternoon slump.',
@@ -249,7 +249,7 @@ export const ROUTINES: RoutineDefinition[] = [
   {
     schemaVersion: 1,
     id: 'before-a-call',
-    name: 'Nº 06: BEFORE A CALL',
+    name: 'Rº 06: BEFORE A CALL',
     shortcutKey: '6',
     tagline: 'Practice getting a point across.',
     whenToUse: 'Before a pitch, interview, or tough conversation.',

@@ -149,12 +149,12 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 
 On the Routines tab, press the matching number to start. The arrows show exercise numbers in order.
 
-- Nº 01: FIND MY WORDS
-- Nº 02: WAKE UP
-- Nº 03: SETTLE DOWN
-- Nº 04: HOLD A THOUGHT
-- Nº 05: CLEAR THE FOG
-- Nº 06: BEFORE A CALL
+- Rº 01: FIND MY WORDS
+- Rº 02: WAKE UP
+- Rº 03: SETTLE DOWN
+- Rº 04: HOLD A THOUGHT
+- Rº 05: CLEAR THE FOG
+- Rº 06: BEFORE A CALL
 
 ### Nº 09: DICTION
 

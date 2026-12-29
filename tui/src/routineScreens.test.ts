@@ -412,13 +412,13 @@ test('launcher readline navigation and default Vim shortcuts keep History on Y',
   press(app, '\x01\x0e\x0e\x10');
   assert.match(render(app), /▸\s+2\s/);
   press(app, '\x06');
-  assert.match(render(app), /Nº 06: BEFORE A CALL/);
+  assert.match(render(app), /Rº 06: BEFORE A CALL/);
   press(app, '\x02\x05');
   assert.match(render(app), /▸\s+9\s/);
   press(app, '\x01jjk');
   assert.match(render(app), /▸\s+2\s/);
   press(app, 'l');
-  assert.match(render(app), /Nº 06: BEFORE A CALL/);
+  assert.match(render(app), /Rº 06: BEFORE A CALL/);
   press(app, 'h');
   assert.match(render(app), /▸\s+2\s/);
   press(app, 'Y');

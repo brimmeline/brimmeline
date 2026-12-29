@@ -27,7 +27,7 @@ npm install -g brimmeline
 
 ## Or run a release ZIP directly
 
-Download `brimmeline-cli-v0.5.2.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
+Download `brimmeline-cli-v0.5.3.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
 
 ```sh
 node brimmeline.mjs
