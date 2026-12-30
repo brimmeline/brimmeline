@@ -3,7 +3,7 @@ import { BOLD, type Canvas, padEnd, textWidth, truncate, wrap } from '../ansi.ts
 import type { App } from '../app.ts';
 import {
   resolveKeybindings,
-  answerVelocityRush, createVelocityRushState, setVelocityPack, startVelocityFinal, startVelocityRush,
+  answerVelocityRush, createVelocityRushState, revealVelocityChoices, setVelocityPack, startVelocityFinal, startVelocityRush,
   summarizeVelocityRush, tickVelocityRush, velocityItemTargetMs, VELOCITY_GRACE_MS, VELOCITY_RUSH_MS, VELOCITY_WINDOW_MS,
   type DrillSummary, type VelocityItem,
 } from '../core.ts';
@@ -18,10 +18,9 @@ export class VelocityRushDrill extends DrillScreen {
   private get kb() { return resolveKeybindings(this.app.prefs); }
   readonly drillId = 'velocity-rush' as const;
   private state = createVelocityRushState();
-  private revealed = false;
   protected override get editing(): boolean { return this.exact && !!this.state.item && !this.finished() && !this.isInterlude; }
   private get answering(): boolean {
-    return !!this.state.item && (this.state.pack === 'estimate' || (!this.exact && this.revealed));
+    return !!this.state.item && (this.state.pack === 'estimate' || (!this.exact && this.state.revealedAtMs !== null));
   }
   private get answerKeys() {
     return this.state.pack === 'estimate' ? this.kb.leftRight : this.kb.choices.slice(0, 3);
@@ -39,7 +38,6 @@ export class VelocityRushDrill extends DrillScreen {
   }
 
   private resetInput(): void {
-    this.revealed = false;
     this.field = line();
   }
 
@@ -134,7 +132,7 @@ export class VelocityRushDrill extends DrillScreen {
     }
     if (isChar(k, ' ')) {
       if (s.phase === 'idle') this.state = startVelocityRush(s, now);
-      else if (!this.exact) this.revealed = true;
+      else if (!this.exact) this.state = revealVelocityChoices(s, now);
       return true;
     }
     if (!s.item) return false;
@@ -201,7 +199,7 @@ export class VelocityRushDrill extends DrillScreen {
         c.text(x + Math.floor((w - 7) / 2), y + 6, answer, { fg: this.digits ? p.ink : p.muted, bg: p.surface2, attr: BOLD });
         c.set(x + Math.floor((w - 7) / 2) + this.field.cursor, y + 6,
           this.field.chars[this.field.cursor] ?? (this.digits ? ' ' : '?'), { fg: p.onAccent, bg: p.accent });
-      } else if (s.pack === 'estimate' || this.revealed) {
+      } else if (s.pack === 'estimate' || s.revealedAtMs !== null) {
         const keys = this.answerKeys;
         const choiceW = s.pack === 'estimate' ? 16 : 10;
         const start = x + Math.floor((w - choiceW * keys.length) / 2);
@@ -218,7 +216,11 @@ export class VelocityRushDrill extends DrillScreen {
       }
     }
     const rate = s.attempts ? `${Math.round(100 * s.solved / s.attempts)}% correct` : 'Accuracy —';
-    note(y + 10, `${s.solved} solved · ${rate} · Best ${s.bestStreak}`);
+    const summary = summarizeVelocityRush(s);
+    const split = summary.metrics.beforeRevealMs !== undefined && summary.metrics.afterRevealMs !== undefined
+      ? ` · Before ${(summary.metrics.beforeRevealMs / 1000).toFixed(1)}s / After ${(summary.metrics.afterRevealMs / 1000).toFixed(1)}s`
+      : '';
+    note(y + 10, `${s.solved} solved · ${rate}${split}`);
     const trace = s.trace.slice(-20);
     if (trace.length) {
       const max = Math.max(30, ...trace.map(({ pace }) => pace));

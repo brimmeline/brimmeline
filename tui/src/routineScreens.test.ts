@@ -273,7 +273,7 @@ test('Nº 01: ARITHMETIC remembers direct entry and records the untimed final ch
   press(app, '\r', late + 900);
   const summary = app.run!.drillSummaries[0];
   assert.equal(summary.earlyExit, false);
-  assert.deepEqual(summary.metrics, { solved: 1, attempts: 2, accuracy: 0.5, bestStreak: 1 });
+  assert.deepEqual(summary.metrics, { solved: 1, attempts: 2, accuracy: 0.5 });
   assert.match(summary.metricLabel, /final check missed/);
 });
 
@@ -582,6 +582,7 @@ test('reading at 60×20 cycles built-ins and saves pace and auto-ramp', t => {
   press(app, '9');
   const page = render(app);
   assert.match(page, /Henry David Thoreau/);
+  assert.match(page, /I went to the woods[\s\S]*deliberately/);
   assert.match(page, /0 \/ \d+ words · 0% complete/);
   assert.match(page, /150 WPM · Auto-ramp off/);
   press(app, 'k');

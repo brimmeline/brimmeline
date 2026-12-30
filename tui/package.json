@@ -1,6 +1,6 @@
 {
   "name": "brimmeline",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Cognitive warm-up tool for the terminal: nine short exercises, six routines, optional before-and-after reaction time, and a live Braille Chladni plate with zero runtime dependencies.",
   "homepage": "https://brimmeline.com",
   "repository": {

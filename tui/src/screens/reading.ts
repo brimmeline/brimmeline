@@ -1,4 +1,4 @@
-import { BOLD, type Canvas, textWidth, truncate } from '../ansi.ts';
+import { BOLD, ITALIC, UNDERLINE, type Canvas, type Style, textWidth, truncate } from '../ansi.ts';
 import type { App } from '../app.ts';
 import {
   adjustReadingWpm, advanceReadingWord, createReadingState, getWordDurationMs, LONG_READING_PASSAGES,
@@ -17,6 +17,10 @@ export class PacedReadingDrill extends DrillScreen {
   private lastTick: number;
   private activeMs = 0;
   private wordMs = 0;
+  /** Lines scrolled away from the pacer while paused. */
+  private scroll = 0;
+  private minScroll = 0;
+  private maxScroll = 0;
 
   constructor(app: App, now: number, article?: ReadingArticle) {
     super(app, now);
@@ -60,6 +64,7 @@ export class PacedReadingDrill extends DrillScreen {
 
   keyHints(): Hint[] {
     const hints: Hint[] = [['Space', this.state.playing ? 'pause' : 'play'], ['↑↓', 'pace'], ['←', 'restart sentence'], ['A', 'auto-ramp']];
+    if (!this.state.playing && this.maxScroll > this.minScroll) hints.push(['PgUp/Dn', 'scroll']);
     if (this.passages.length > 1) hints.push(['N', 'passage']);
     return hints;
   }
@@ -68,8 +73,10 @@ export class PacedReadingDrill extends DrillScreen {
     const s = this.state;
     if (s.finished) return false;
     k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav, true);
-    if (isChar(k, ' ')) this.state = toggleReadingPlay(s);
-    else if (k.name === 'up' || k.name === 'down') {
+    if (isChar(k, ' ')) {
+      this.state = toggleReadingPlay(s);
+      if (this.state.playing) this.scroll = 0;
+    } else if (k.name === 'up' || k.name === 'down') {
       this.state = adjustReadingWpm(s, k.name === 'up' ? 1 : -1);
       this.app.savePrefs({ defaultWpm: this.state.wpm });
     } else if (isChar(k, 'a')) {
@@ -78,10 +85,14 @@ export class PacedReadingDrill extends DrillScreen {
     } else if (k.name === 'left') {
       this.state = restartCurrentSentence(s);
       this.wordMs = 0;
+      this.scroll = 0;
+    } else if (!s.playing && (k.name === 'pageup' || k.name === 'pagedown' || k.name === 'right')) {
+      const step = k.name === 'pageup' ? -5 : k.name === 'pagedown' ? 5 : 1;
+      this.scroll = Math.max(this.minScroll, Math.min(this.maxScroll, this.scroll + step));
     } else if (isChar(k, 'n') && this.passages.length > 1) {
       this.index = (this.index + 1) % this.passages.length;
       this.state = createReadingState(this.passages[this.index], s.wpm, s.autoRamp);
-      this.activeMs = this.wordMs = 0;
+      this.activeMs = this.wordMs = this.scroll = 0;
     } else return false;
     return true;
   }
@@ -91,27 +102,95 @@ export class PacedReadingDrill extends DrillScreen {
     const p = this.app.palette;
     const w = Math.min(area.w, 72);
     const x = area.x + Math.floor((area.w - w) / 2);
-    const y = area.y + Math.floor((area.h - 10) / 2);
-    c.center(x, w, y, truncate(s.title, w), { fg: p.ink, attr: BOLD });
-    c.center(x, w, y + 1, truncate(this.passages[this.index].subtitle, w), { fg: p.muted });
-    const word = s.tokens[s.currentIndex];
-    if (word) {
-      c.center(x, w, y + 3, '  ' + truncate(word.text, w - 4) + '  ', { fg: p.onAccent, bg: p.accent, attr: BOLD });
-      let context = word.text;
-      for (let i = s.currentIndex - 1; i >= 0 && s.tokens[i].sentenceIndex === word.sentenceIndex; i--) {
-        const line = s.tokens[i].text + ' ' + context;
-        if (textWidth(line) > w / 2) break;
-        context = line;
-      }
-      for (let i = s.currentIndex + 1; i < s.tokens.length && s.tokens[i].sentenceIndex === word.sentenceIndex && textWidth(context) < w; i++) {
-        context += ' ' + s.tokens[i].text;
-      }
-      c.center(x, w, y + 5, truncate(context, w), { fg: p.body });
-    } else c.center(x, w, y + 3, 'Passage complete', { fg: p.accent, attr: BOLD });
-    const ratio = s.currentIndex / s.tokens.length;
-    progress(c, x, y + 7, w, ratio, p);
-    c.center(x, w, y + 8, `${s.currentIndex} / ${s.tokens.length} words · ${Math.round(ratio * 100)}% complete`, { fg: p.body });
+    const subtitle = this.passages[this.index].subtitle;
+    const ratio = s.tokens.length ? s.currentIndex / s.tokens.length : 0;
     const time = clock(Math.floor(this.activeMs / 1000) * 1000);
-    c.center(x, w, y + 9, `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · ${time} active`, { fg: p.accent });
+
+    if (s.finished) {
+      const y = area.y + Math.max(0, Math.floor((area.h - 8) / 2));
+      c.center(x, w, y, truncate(s.title, w), { fg: p.ink, attr: BOLD });
+      if (subtitle) c.center(x, w, y + 1, truncate(subtitle, w), { fg: p.muted });
+      c.center(x, w, y + 3, 'Passage complete', { fg: p.accent, attr: BOLD });
+      progress(c, x, y + 5, w, 1, p);
+      c.center(x, w, y + 6, `${s.tokens.length} / ${s.tokens.length} words · 100% complete`, { fg: p.body });
+      c.center(x, w, y + 7, `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · ${time} active`, { fg: p.accent });
+      return;
+    }
+
+    // Top attribution
+    let y = area.y;
+    c.text(x, y, truncate(s.title, w), { fg: p.ink, attr: BOLD });
+    y++;
+    if (subtitle && area.h >= 12) {
+      c.text(x, y, truncate(subtitle, w), { fg: p.muted });
+      y++;
+    }
+    const passageTop = y + 1;
+    const footerHeight = 3; // progress bar + stats + WPM/status
+    const rows = Math.max(1, area.y + area.h - footerHeight - 1 - passageTop);
+
+    // Lay out the full passage in real paragraphs; quotes get a subtle left bar.
+    let line = 0;
+    let col = 0;
+    let prevPara = s.tokens[0]?.paragraphIndex ?? 0;
+    const quoteLines = new Set<number>();
+    const placed = s.tokens.map((token, i) => {
+      if (i > 0 && token.paragraphIndex !== prevPara) {
+        line += 2;
+        col = 0;
+        prevPara = token.paragraphIndex;
+      }
+      const indent = token.quote ? 2 : 0;
+      const limit = Math.max(8, w - indent);
+      const width = Math.min(limit, textWidth(token.text));
+      if (col > 0 && col + 1 + width > limit) {
+        line++;
+        col = 0;
+      } else if (col > 0) col++;
+      if (token.quote) quoteLines.add(line);
+      const at = { line, col: indent + col, max: limit };
+      col += width;
+      return at;
+    });
+
+    const totalLines = line + 1;
+    const last = Math.max(0, totalLines - rows);
+    const activeLine = placed[Math.min(s.currentIndex, placed.length - 1)]?.line ?? 0;
+    const follow = Math.max(0, Math.min(last, activeLine - Math.floor(rows / 2)));
+    this.minScroll = -follow;
+    this.maxScroll = last - follow;
+    this.scroll = Math.max(this.minScroll, Math.min(this.maxScroll, this.scroll));
+    const top = follow + this.scroll;
+
+    for (let r = 0; r < rows; r++) {
+      if (quoteLines.has(top + r)) c.text(x, passageTop + r, '│', { fg: p.dim });
+    }
+    s.tokens.forEach((token, i) => {
+      const pos = placed[i];
+      const row = pos.line - top;
+      if (row < 0 || row >= rows) return;
+      let style: Style;
+      if (i === s.currentIndex) {
+        style = { fg: p.accent, attr: BOLD | UNDERLINE };
+      } else if (i < s.currentIndex) {
+        style = { fg: p.dim };
+      } else {
+        const attr = (token.heading || token.emphasis ? BOLD : 0) | (token.quote ? ITALIC : 0);
+        style = { fg: token.heading ? p.ink : p.body, ...(attr ? { attr } : {}) };
+      }
+      c.text(x + pos.col, passageTop + row, truncate(token.text, pos.max), style);
+    });
+
+    const footerY = area.y + area.h - footerHeight;
+    progress(c, x, footerY, w, ratio, p);
+    const wordStats = `${s.currentIndex} / ${s.tokens.length} words · ${Math.round(ratio * 100)}% complete`;
+    c.text(x, footerY + 1, truncate(wordStats, w), { fg: p.body });
+    const scrollHint = [top > 0 && '↑', top < last && '↓', last > 0 && 'more'].filter(Boolean).join(' ');
+    if (scrollHint) {
+      const hintW = textWidth(scrollHint);
+      if (textWidth(wordStats) + 2 + hintW <= w) c.text(x + w - hintW, footerY + 1, scrollHint, { fg: p.dim });
+    }
+    const paceStats = `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · ${time} active`;
+    c.text(x, footerY + 2, truncate(paceStats, w), { fg: p.accent });
   }
 }
