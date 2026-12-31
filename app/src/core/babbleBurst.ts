@@ -88,9 +88,21 @@ const POOLS = [BABBLE_CATEGORY_PROMPTS, BABBLE_ANGLE_PROMPTS] as const;
 const EMPTY_HISTORY: number[][] = [[], []];
 let seenInMemory = EMPTY_HISTORY;
 
+/** Read browser localStorage without touching Node's experimental globalThis.localStorage getter. */
+function browserStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function readSeenPrompts(): number[][] {
   try {
-    const stored: unknown = JSON.parse(globalThis.localStorage.getItem(SEEN_KEY) ?? 'null');
+    const raw = browserStorage()?.getItem(SEEN_KEY);
+    if (!raw) return seenInMemory;
+    const stored: unknown = JSON.parse(raw);
     if (!Array.isArray(stored)) return seenInMemory;
     return POOLS.map((pool, i) => {
       const indices: unknown = stored[i];
@@ -119,7 +131,7 @@ export function createBabbleBurstState(sample = false, seed?: number | Rng): Bab
   if (seed === undefined) {
     seenInMemory = seen.map((history, i) => [...history, indices[i]].slice(-MAX_SEEN));
     try {
-      globalThis.localStorage.setItem(SEEN_KEY, JSON.stringify(seenInMemory));
+      browserStorage()?.setItem(SEEN_KEY, JSON.stringify(seenInMemory));
     } catch {
       // Storage can be unavailable. Keep the history for this page.
     }

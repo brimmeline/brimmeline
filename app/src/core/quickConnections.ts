@@ -19,10 +19,20 @@ const SEEN_STORAGE_KEY = 'brimmeline.associationSeen.v1';
 /** In-memory seen tracker for runtimes without localStorage (e.g. CLI sessions). */
 const memorySeenIds = new Set<string>();
 
+/** Read browser localStorage without touching Node's experimental globalThis.localStorage getter. */
+function browserStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function loadSeenIds(): Set<string> {
   const seen = new Set(memorySeenIds);
   try {
-    const raw = globalThis.localStorage?.getItem(SEEN_STORAGE_KEY);
+    const raw = browserStorage()?.getItem(SEEN_STORAGE_KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -51,7 +61,7 @@ export function recordSeenAssociateIds(ids: readonly string[]): void {
     for (const id of nextList) memorySeenIds.add(id);
   }
   try {
-    globalThis.localStorage?.setItem(SEEN_STORAGE_KEY, JSON.stringify(nextList));
+    browserStorage()?.setItem(SEEN_STORAGE_KEY, JSON.stringify(nextList));
   } catch {
     // Storage may be disabled.
   }
