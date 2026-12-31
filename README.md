@@ -9,6 +9,8 @@ and WezTerm; Unicode Braille everywhere else). It runs offline by default with z
 third-party runtime dependencies, exchanges v2 session backups with the web app, and
 supports optional opt-in cross-device session sync with a Brimmeline Polar lifetime key.
 
+![Brimmeline CLI demo](docs/demo-cli.gif)
+
 ## Install
 
 **Homebrew (macOS & Linux):**
