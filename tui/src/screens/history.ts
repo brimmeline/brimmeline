@@ -175,7 +175,7 @@ export class HistoryScreen implements Screen {
         const median = stat.medianDeltaMs === null ? '—' : change(stat.medianDeltaMs);
         return [name, String(stat.totalCompleted), String(stat.sharperCount), String(stat.measuredCount), median];
       });
-      const headings = ['Routine', 'Runs', 'Sharper', 'Measured', 'Median Δ'];
+      const headings = ['Routine', 'Runs', 'Ready ↑', 'Measured', 'Median Δ'];
       const widths = headings.map((label, i) => Math.max(textWidth(label), ...rows.map(row => textWidth(row[i]))));
       const gap = widths.reduce((sum, width) => sum + width, 0) + 8 <= w ? 2 : 1;
       for (const row of [headings, ...rows]) {

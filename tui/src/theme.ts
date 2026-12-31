@@ -27,10 +27,6 @@ export interface Palette {
   steelHi: number;
   rim: number;
   grain: number;
-  stroop: { crimson: number; cobalt: number; sage: number; amber: number };
-  nbCell: number;
-  nbLine: number;
-  nbLit: number;
 }
 
 export const NIGHT: Palette = {
@@ -56,10 +52,6 @@ export const NIGHT: Palette = {
   steelHi: 0x2a2520,
   rim: 0x8c7b69,
   grain: 0xe8ccab,
-  stroop: { crimson: 0xf0605a, cobalt: 0x6e9cff, sage: 0x4fc386, amber: 0xf2b33d },
-  nbCell: 0x100d0b,
-  nbLine: 0x3a322b,
-  nbLit: 0xf5e9da,
 };
 
 export const DAYLIGHT: Palette = {
@@ -85,10 +77,6 @@ export const DAYLIGHT: Palette = {
   steelHi: 0xf1efeb,
   rim: 0x6b645c,
   grain: 0x2b2722,
-  stroop: { crimson: 0xc0271e, cobalt: 0x1d4ed8, sage: 0x17703f, amber: 0x935c00 },
-  nbCell: 0xf5f4f1,
-  nbLine: 0xb9b3ab,
-  nbLit: 0x141210,
 };
 
 export function paletteFor(theme: AppTheme): Palette {

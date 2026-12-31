@@ -1,13 +1,14 @@
 import { isActiveDrillId, isDrillId, ROUTINES } from './catalog';
-import { MATH_DIFFICULTIES } from './mentalMath';
 import { clampReadingWpm, DEFAULT_READING_WPM } from './reading';
 import { isIsoDay } from './isoDay';
 import { isDefaultKeybindings, normalizeKeybindings } from './keybindings';
 import type {
-  AppSurface, AppTheme, DrillSummary, InputMethod, LicenseState, ProbeSummary, RoutineId, SavedSequence, SessionRecord, ThemePreference, UserPreferences,
+  AppSurface, AppTheme, DrillSummary, InputMethod, LicenseState, MathDifficulty, ProbeSummary, RoutineId, SavedSequence, SessionRecord, ThemePreference, UserPreferences,
 } from './types';
 
+const HISTORICAL_MATH_DIFFICULTIES: readonly MathDifficulty[] = ['easy', 'standard', 'hard'];
 export const MAX_SAVED_SEQUENCES = 12;
+export const MAX_SEQUENCE_TOMBSTONES = 24;
 export const MAX_SEQUENCE_NAME_LEN = 40;
 
 export interface StorageLike {
@@ -141,6 +142,7 @@ export function isSessionRecord(value: unknown): value is SessionRecord {
     && typeof value.id === 'string' && value.id.trim().length > 0
     && isIsoDate(value.startedAtIso)
     && isIsoDate(value.completedAtIso)
+    && (value.updatedAtIso === undefined || isIsoDate(value.updatedAtIso))
     && (value.routineId === null || isRoutineId(value.routineId))
     && isInputMethod(value.inputMethod)
     && (value.surface === undefined || isAppSurface(value.surface))
@@ -186,7 +188,18 @@ export function isSavedSequence(value: unknown): value is SavedSequence {
     && typeof value.name === 'string' && value.name.trim().length > 0 && value.name.trim().length <= MAX_SEQUENCE_NAME_LEN
     && Array.isArray(value.drills) && value.drills.length >= 1 && value.drills.length <= 12
     && value.drills.every(isActiveDrillId)
-    && isIsoDate(value.updatedAtIso);
+    && isIsoDate(value.updatedAtIso)
+    && (value.deletedAtIso === undefined || isIsoDate(value.deletedAtIso));
+}
+
+export function activeSavedSequences(sequences: readonly SavedSequence[] | undefined): SavedSequence[] {
+  return (sequences ?? []).filter((seq) => !seq.deletedAtIso);
+}
+
+function sequenceTimestampMs(seq: SavedSequence): number {
+  const updated = Date.parse(seq.updatedAtIso);
+  const deleted = seq.deletedAtIso ? Date.parse(seq.deletedAtIso) : -Infinity;
+  return Math.max(updated, deleted);
 }
 
 export function normalizeSavedSequences(value: unknown): SavedSequence[] {
@@ -198,11 +211,15 @@ export function normalizeSavedSequences(value: unknown): SavedSequence[] {
     const name = typeof item.name === 'string' ? item.name.trim().replace(/\s+/g, ' ').slice(0, MAX_SEQUENCE_NAME_LEN) : '';
     const drills = Array.isArray(item.drills) ? item.drills.filter(isActiveDrillId).slice(0, 12) : [];
     const updatedAtIso = isIsoDate(item.updatedAtIso) ? item.updatedAtIso : '';
+    const deletedAtIso = isIsoDate(item.deletedAtIso) ? item.deletedAtIso : undefined;
     if (!id || !name || drills.length === 0 || !updatedAtIso) continue;
-    byId.set(id, { id, name, drills, updatedAtIso });
-    if (byId.size >= MAX_SAVED_SEQUENCES) break;
+    byId.set(id, { id, name, drills, updatedAtIso, ...(deletedAtIso ? { deletedAtIso } : {}) });
+    if (byId.size >= MAX_SAVED_SEQUENCES + MAX_SEQUENCE_TOMBSTONES) break;
   }
-  return [...byId.values()];
+  const all = [...byId.values()].sort((a, b) => sequenceTimestampMs(b) - sequenceTimestampMs(a));
+  const live = all.filter((s) => !s.deletedAtIso).slice(0, MAX_SAVED_SEQUENCES);
+  const tombstones = all.filter((s) => Boolean(s.deletedAtIso)).slice(0, MAX_SEQUENCE_TOMBSTONES);
+  return [...live, ...tombstones];
 }
 
 export function mergeSavedSequences(
@@ -212,13 +229,24 @@ export function mergeSavedSequences(
   const byId = new Map<string, SavedSequence>();
   for (const seq of [...server, ...incoming]) {
     const current = byId.get(seq.id);
-    if (!current || Date.parse(seq.updatedAtIso) >= Date.parse(current.updatedAtIso)) {
+    if (!current || sequenceTimestampMs(seq) >= sequenceTimestampMs(current)) {
       byId.set(seq.id, seq);
     }
   }
-  return [...byId.values()]
-    .sort((a, b) => Date.parse(b.updatedAtIso) - Date.parse(a.updatedAtIso))
-    .slice(0, MAX_SAVED_SEQUENCES);
+  const all = [...byId.values()].sort((a, b) => sequenceTimestampMs(b) - sequenceTimestampMs(a));
+  const live = all.filter((s) => !s.deletedAtIso).slice(0, MAX_SAVED_SEQUENCES);
+  const tombstones = all.filter((s) => Boolean(s.deletedAtIso)).slice(0, MAX_SEQUENCE_TOMBSTONES);
+  return [...live, ...tombstones];
+}
+
+export function markSequenceDeleted(
+  sequences: readonly SavedSequence[] | undefined,
+  id: string,
+  nowIso = new Date().toISOString(),
+): SavedSequence[] {
+  return normalizeSavedSequences((sequences ?? []).map((seq) => (
+    seq.id === id ? { ...seq, updatedAtIso: nowIso, deletedAtIso: nowIso } : seq
+  )));
 }
 
 function normalizePreferences(value: unknown): UserPreferences {
@@ -234,7 +262,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     defaultWpm: typeof value.defaultWpm === 'number' ? clampReadingWpm(value.defaultWpm) : defaults.defaultWpm,
     autoRamp: typeof value.autoRamp === 'boolean' ? value.autoRamp : defaults.autoRamp,
     mathMode: value.mathMode === 'exact' ? 'exact' : defaults.mathMode,
-    mathDifficulty: MATH_DIFFICULTIES.find(({ id }) => id === value.mathDifficulty)?.id ?? defaults.mathDifficulty,
+    mathDifficulty: HISTORICAL_MATH_DIFFICULTIES.find((id) => id === value.mathDifficulty) ?? defaults.mathDifficulty,
     velocityInputMode: value.velocityInputMode === 'direct' ? 'direct' : defaults.velocityInputMode,
     measureBeforeAfter: typeof value.measureBeforeAfter === 'boolean' ? value.measureBeforeAfter : defaults.measureBeforeAfter,
     soundEnabled: typeof value.soundEnabled === 'boolean' ? value.soundEnabled : defaults.soundEnabled,
@@ -293,9 +321,36 @@ function readSessions(storage: StorageLike): SessionRecord[] {
   return mergeSessions(decodeSessionArray(json).map(normalizeSession).filter((session) => session !== null));
 }
 
+function sessionRichness(session: SessionRecord): number {
+  return (session.readinessAfter !== null ? 4 : 0)
+    + (session.readinessBefore !== null ? 2 : 0)
+    + (session.probeAfter !== null ? 4 : 0)
+    + (session.probeBefore !== null ? 2 : 0)
+    + session.drillSummaries.length;
+}
+
+/** Shared freshness comparison: prefers newer updatedAtIso/completedAtIso, then richer record on exact timestamp ties. */
+export function isFresherSession(candidate: SessionRecord, current: SessionRecord): boolean {
+  const candMs = Date.parse(candidate.updatedAtIso ?? candidate.completedAtIso);
+  const currMs = Date.parse(current.updatedAtIso ?? current.completedAtIso);
+  if (candMs !== currMs) return candMs > currMs;
+  const candRich = sessionRichness(candidate);
+  const currRich = sessionRichness(current);
+  if (candRich !== currRich) return candRich > currRich;
+  return true;
+}
+
 function mergeSessions(sessions: readonly SessionRecord[]): SessionRecord[] {
-  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const byId = new Map<string, SessionRecord>();
+  for (const session of sessions) {
+    const current = byId.get(session.id);
+    if (!current || isFresherSession(session, current)) byId.set(session.id, session);
+  }
   return [...byId.values()];
+}
+
+function serializeStoredSessions(sessions: readonly SessionRecord[]): string {
+  return JSON.stringify({ schemaVersion: 2, sessions }, null, 2);
 }
 
 export function loadSessions(storage: StorageLike): SessionRecord[] {
@@ -306,11 +361,19 @@ export function loadSessions(storage: StorageLike): SessionRecord[] {
   }
 }
 
+export function saveSessions(storage: StorageLike, sessions: readonly SessionRecord[]): SessionRecord[] {
+  const normalized = sessions.map(normalizeSession);
+  if (normalized.some((session) => session === null)) throw new TypeError('Invalid session record.');
+  const merged = mergeSessions(normalized as SessionRecord[]);
+  storage.setItem(SESSIONS_STORAGE_KEY, serializeStoredSessions(merged));
+  return merged;
+}
+
 export function appendSession(storage: StorageLike, session: SessionRecord): SessionRecord[] {
   const record = normalizeSession(session);
   if (!record) throw new TypeError('Invalid session record.');
   const sessions = mergeSessions([...readSessions(storage), record]);
-  storage.setItem(SESSIONS_STORAGE_KEY, exportSessionsJson(sessions));
+  storage.setItem(SESSIONS_STORAGE_KEY, serializeStoredSessions(sessions));
   return sessions;
 }
 
@@ -329,6 +392,6 @@ export function importSessionsJson(source: StorageLike | string, json?: string):
 
   if (typeof source === 'string') return mergeSessions(parsed);
   const sessions = mergeSessions([...readSessions(source), ...parsed]);
-  source.setItem(SESSIONS_STORAGE_KEY, exportSessionsJson(sessions));
+  source.setItem(SESSIONS_STORAGE_KEY, serializeStoredSessions(sessions));
   return sessions;
 }

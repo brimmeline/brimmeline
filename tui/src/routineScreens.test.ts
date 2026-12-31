@@ -123,7 +123,11 @@ test('at 60×20 the launcher advertises History and the before/after check on bo
   assert.match(render(app), /Reaction time · Before/);
   assert.match(render(app), /Press F when L appears on the left\./);
   assert.match(render(app), /Press J when R appears on the right\./);
-  press(app, 's\t\t');
+  press(app, 's');
+  const t0 = performance.now();
+  press(app, ' ', t0);
+  press(app, '\t', t0 + 20_000);
+  press(app, '\t', t0 + 25_000);
   assert.match(render(app), /Reaction time · After/);
   assert.match(render(app), /Same test as before, so you can compare reaction times\./);
 });
@@ -196,7 +200,9 @@ test('Finish keeps measured results reviewable when resizing from compact rows t
     app.startRun(plan);
     app.setReadinessBefore(2);
     app.completeProbe(probe(330));
-    for (const _id of plan) press(app, '\t');
+    const t0 = performance.now();
+    press(app, ' ', t0);
+    for (const _id of plan) press(app, '\t', t0 + 20_000);
     app.completeProbe(probe(295));
   }
   for (let i = 0; i < 3; i++) {
@@ -218,7 +224,7 @@ test('Finish keeps measured results reviewable when resizing from compact rows t
   page = render(app, undefined, 80, 26);
   assert.match(page, /┌─ Nº 01: ARITHMETIC/);
   assert.match(page, /┌─ Nº 02: ASSOCIATION/);
-  assert.match(page, /How sharp do you feel now\?/);
+  assert.match(page, /How ready do you feel now\?/);
 });
 
 test('Nº 04: BREATH supports Energize/Settle toggle, requires seated acknowledgement, and pauses cleanly', (t) => {
@@ -228,7 +234,7 @@ test('Nº 04: BREATH supports Energize/Settle toggle, requires seated acknowledg
   const before = render(app, now);
   assert.match(before, /Energize/);
   assert.match(before, /Settle/);
-  assert.match(before, /Seated upright only/);
+  assert.match(before, /Sit upright\. Never hold your breath/);
   press(app, '\x1b', now);
   assert.match(render(app, now), /Press Esc again/);
   assert.equal(render(app, now + 10_000), before);
@@ -323,13 +329,13 @@ test('Nº 06: FLUENCY waits between rounds and holds results after the final Ent
   app.startRun(['babble-burst']);
   const start = 1_000;
   press(app, ' ', start);
-  const second = waitAtInterlude(app, start + 30_000, /Next · Round 2 · Disconnected/);
+  const second = waitAtInterlude(app, start + 30_000, /Next · Round 2 · Unrelated words/);
   press(app, '  ', second);
   press(app, ' ', second + 450);
   press(app, 'x', second + 500);
   assert.match(render(app, second + 500), /› x/, 'holding Space does not type into the next round');
   press(app, '\r', second + 500);
-  const third = waitAtInterlude(app, second + 30_000, /Next · Round 3 · Open angles/);
+  const third = waitAtInterlude(app, second + 30_000, /Next · Round 3 · Ideas/);
   press(app, ' a phrase', third);
   const end = third + 30_000;
   assert.match(render(app, end), /Finish in/);
@@ -366,14 +372,14 @@ test('Nº 03: ROTATION supports 3×3/4×4/5×5 via 1-3 and Vim h/l, renders fram
   press(app, '1', start);
   press(app, ' ', start);
   const grid3 = render(app, start, 80, 26);
-  assert.match(grid3, /(Rotate around grid center|Flip across (vertical|horizontal) axis).*Space to drop shutter/);
+  assert.match(grid3, /(Rotate around grid center|Flip across (vertical|horizontal) axis).*Space to hide shape/);
   assert.match(grid3, /┌───────┬───────┬───────┐/);
   press(app, ' ', start + 500);
-  assert.match(render(app, start + 500), /Stamp/);
+  assert.match(render(app, start + 500), /Select where it lands/);
   const end = start + SPATIAL_TOTAL_MS + 100;
   press(app, ' ', end);
   assert.equal(currentStage(app.run!).kind, 'drill');
-  assert.match(render(app, end), /Last turn|Clean/);
+  assert.match(render(app, end), /Last turn|Correct/);
 });
 
 test('Vim h/l switches idle options on Breath, Vigilance, and Arithmetic', (t) => {
@@ -585,7 +591,7 @@ test('Nº 06: FLUENCY scores phrases and keeps results readable through History 
   const app = terminal(t);
   app.startRun(['babble-burst']);
   press(app, ' ', 1000);
-  const second = waitAtInterlude(app, 31_000, /Scored across every pair/);
+  const second = waitAtInterlude(app, 31_000, /comparing every word against every other/);
   press(app, ' red car\rblue car\r', second);
   assert.match(render(app, second), /Close link/);
   press(app, 'ocean\r', second + 1000);

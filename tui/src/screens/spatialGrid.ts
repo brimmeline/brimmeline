@@ -43,10 +43,10 @@ export class SpatialGridDrill extends DrillScreen {
   keyHints(): Hint[] {
     const s = this.state;
     if (s.phase === 'idle') return [[this.kb.vimNav ? '←→ / h l / 1-3' : '←→ / 1-3', 'level'], ['Space', 'start']];
-    if (s.stage === 'encode') return [['Space', 'drop shutter']];
+    if (s.stage === 'encode') return [['Space', 'hide shape']];
     if (s.stage === 'feedback') return s.blindChain ? [['Space', 'continue']] : [];
-    const hints: Hint[] = [[this.kb.vimNav ? 'Arrows/hjkl' : 'Arrows', 'move'], ['Space/Enter', 'toggle']];
-    if (s.gridSize === 3) hints.unshift([formatSpatialGridHint(this.kb.spatialGrid), 'stamp']);
+    const hints: Hint[] = [[this.kb.vimNav ? 'Arrows/hjkl' : 'Arrows', 'move'], ['Space/Enter', 'select']];
+    if (s.gridSize === 3) hints.unshift([formatSpatialGridHint(this.kb.spatialGrid), 'select']);
     return hints;
   }
 
@@ -217,9 +217,9 @@ export class SpatialGridDrill extends DrillScreen {
         return id === s.difficulty ? `[${name}]` : ` ${name} `;
       });
       c.center(x, w, y + 3, levels.join('  '), { fg: p.ink, attr: BOLD });
-      c.center(x, w, y + 5, 'Rotate or flip the whole grid around its center (+).', { fg: p.body });
-      c.center(x, w, y + 6, 'Drop the shutter, then stamp the new shape.', { fg: p.body });
-      c.center(x, w, y + 7, 'Each clean turn continues from memory.', { fg: p.body });
+      c.center(x, w, y + 5, 'Picture the whole grid rotated or flipped around its center (+).', { fg: p.body });
+      c.center(x, w, y + 6, 'Press Space to hide the shape, then mark where it lands.', { fg: p.body });
+      c.center(x, w, y + 7, 'Each correct turn continues from memory.', { fg: p.body });
       c.center(x, w, y + 9, 'Space to start', { fg: p.accent });
       return;
     }
@@ -231,13 +231,13 @@ export class SpatialGridDrill extends DrillScreen {
     }
 
     const feedback = s.stage === 'feedback';
-    const blind = s.blind && !feedback ? `   BLIND · CHAIN ${s.blindChain}` : '';
+    const blind = s.blind && !feedback ? `   FROM MEMORY · ${s.blindChain} IN A ROW` : '';
     const pivotCue = s.transform === 'flipH' ? 'Flip across vertical axis ▼▲'
       : s.transform === 'flipV' ? 'Flip across horizontal axis ▸◂'
       : 'Rotate around grid center (+)';
-    const cue = s.stage === 'encode' ? `${pivotCue} · Space to drop shutter`
-      : s.stage === 'stamp' ? `Stamp the result · ${s.entered.length}/${s.targetShape.length}`
-      : s.blindChain ? `Clean · Blind chain ${s.blindChain}` : 'Miss · Re-indexing';
+    const cue = s.stage === 'encode' ? `${pivotCue} · Space to hide shape`
+      : s.stage === 'stamp' ? `Select where it lands · ${s.entered.length}/${s.targetShape.length} (last submits)`
+      : s.blindChain ? `Correct · ${s.blindChain} in a row` : 'Not quite · New shape next';
 
     const [cellW, cellH] = this.boardCellSize(area, s.gridSize, feedback);
     const gridH = s.gridSize * (cellH + 1) + 1;

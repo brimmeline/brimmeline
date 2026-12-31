@@ -17,11 +17,11 @@ export const TUMBLE_DIFFICULTIES = {
 
 export type TumbleTransform = 'cw90' | 'ccw90' | 'flipH' | 'flipV' | 'rot180';
 export const TUMBLE_COMMANDS: Record<TumbleTransform, string> = {
-  cw90: '↻ 90° CW',
-  ccw90: '↺ 90° CCW',
-  flipH: '⇄ Flip L↔R',
-  flipV: '⇅ Flip T↕B',
-  rot180: '↻ 180°',
+  cw90: '↻ Turn right 90°',
+  ccw90: '↺ Turn left 90°',
+  flipH: '⇄ Flip left–right',
+  flipV: '⇅ Flip top–bottom',
+  rot180: '↻ Half turn 180°',
 };
 const transforms = Object.keys(TUMBLE_COMMANDS) as TumbleTransform[];
 type Shape = readonly number[];

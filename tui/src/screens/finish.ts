@@ -3,7 +3,7 @@ import type { App, Screen } from '../app.ts';
 import {
   resolveKeybindings,
   buildDumbbellSeries, computeExercisePerformance, describeRunPlan, DRILLS, evaluateMeasuredPair, formatTierLabel,
-  resolveDrillTier, SESSIONS_STORAGE_KEY, toRecord,
+  resolveDrillTier, SESSIONS_STORAGE_KEY, toRecord, tooShortForMeasure,
   type Run, type SessionRecord,
 } from '../core.ts';
 import { navigationKey, isChar, type Key } from '../input.ts';
@@ -105,7 +105,7 @@ export class FinishScreen implements Screen {
     const pair = evaluateMeasuredPair(record);
     if (pair.eligible) {
       const delta = Math.round(pair.deltaMs);
-      const verdict = delta < 0 ? `${-delta} ms faster after the warm-up` : delta > 0 ? `${delta} ms slower after the warm-up` : 'No change';
+      const verdict = delta < 0 ? `${-delta} ms faster than before` : delta > 0 ? `${delta} ms slower than before` : 'No change';
       c.text(x, y++, verdict, { fg: delta < 0 ? p.good : p.ink, attr: BOLD });
       if (compact) {
         c.text(x, y++, `Before ${Math.round(pair.beforeMs)} ms → After ${Math.round(pair.afterMs)} ms`, { fg: p.body });
@@ -118,9 +118,10 @@ export class FinishScreen implements Screen {
       c.text(x, y++, `Accuracy ${Math.round(pair.beforeAccuracy * 100)}% → ${Math.round(pair.afterAccuracy * 100)}%`, { fg: p.muted });
     } else {
       const reason = !run.measure ? 'Not measured · B on the launcher toggles before/after reaction time.'
-        : pair.reason === 'insufficient' ? 'One test had fewer than 4 valid responses, so they are not compared.'
-          : pair.reason === 'input-method-mismatch' ? 'The two tests used different input methods.'
-            : 'A reaction-time test was skipped, so there is nothing to compare.';
+        : tooShortForMeasure(run) ? 'Ended under 15 seconds — no before/after comparison was made.'
+          : pair.reason === 'insufficient' ? 'One test had fewer than 4 correct responses, so they are not compared.'
+            : pair.reason === 'input-method-mismatch' ? 'The two tests used different input methods.'
+              : 'A reaction-time test was skipped, so there is nothing to compare.';
       c.text(x, y++, truncate(reason, w), { fg: p.muted });
     }
     y++;
@@ -175,7 +176,7 @@ export class FinishScreen implements Screen {
 
     // Readiness + save state
     if (!this.saved) {
-      c.center(0, c.width, readinessY, 'How sharp do you feel now?', { fg: p.ink, attr: BOLD });
+      c.center(0, c.width, readinessY, 'How ready do you feel now?', { fg: p.ink, attr: BOLD });
       readinessScale(c, app, readinessY + 1, null);
     } else {
       const { readinessBefore: b, readinessAfter: a } = this.saved.record;

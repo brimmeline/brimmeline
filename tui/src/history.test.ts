@@ -110,7 +110,7 @@ test('60×20 Reaction takes latest six measured pairs and Routines shows full st
   assert.doesNotMatch(chart, /SAMPLE|500→|615→/);
   const stats = show(right);
   for (const routine of ROUTINES) assert.ok(stats.includes(routine.name));
-  assert.match(stats, /Runs\s+Sharper\s+Measured\s+Median Δ/);
+  assert.match(stats, /Runs\s+Ready ↑\s+Measured\s+Median Δ/);
   assert.match(stats, /Rº 02: WAKE UP\s+123\s+123\s+122\s+−25 ms/);
 });
 

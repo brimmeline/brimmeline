@@ -1,6 +1,6 @@
 /**
- * Nº 02: ASSOCIATION — 180 Claude-audited three-clue Remote Associates triads.
- * Tier 1 (60 triads): warm-up openers; Tier 2 (120 triads): tighter main triads.
+ * Nº 02: ASSOCIATION — 240 Claude-audited three-clue Remote Associates triads.
+ * Tier 1 (80 triads): warm-up openers; Tier 2 (160 triads): tighter main triads.
  */
 export interface AssociateTriad {
   readonly id: string;
@@ -2708,6 +2708,906 @@ export const ASSOCIATES_BANK: readonly AssociateTriad[] = [
       "piggy bank",
       "riverbank",
       "blood bank"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra181",
+    "clues": [
+      "fish",
+      "dust",
+      "struck"
+    ],
+    "answer": "star",
+    "compounds": [
+      "starfish",
+      "stardust",
+      "starstruck"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra182",
+    "clues": [
+      "cube",
+      "berg",
+      "skate"
+    ],
+    "answer": "ice",
+    "compounds": [
+      "ice cube",
+      "iceberg",
+      "ice skate"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra183",
+    "clues": [
+      "pot",
+      "spoon",
+      "bag"
+    ],
+    "answer": "tea",
+    "compounds": [
+      "teapot",
+      "teaspoon",
+      "tea bag"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra184",
+    "clues": [
+      "pie",
+      "sauce",
+      "orchard"
+    ],
+    "answer": "apple",
+    "compounds": [
+      "apple pie",
+      "applesauce",
+      "apple orchard"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra185",
+    "clues": [
+      "cake",
+      "burger",
+      "grater"
+    ],
+    "answer": "cheese",
+    "compounds": [
+      "cheesecake",
+      "cheeseburger",
+      "cheese grater"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra186",
+    "clues": [
+      "wave",
+      "wash",
+      "child"
+    ],
+    "answer": "brain",
+    "compounds": [
+      "brainwave",
+      "brainwash",
+      "brainchild"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra187",
+    "clues": [
+      "tub",
+      "robe",
+      "room"
+    ],
+    "answer": "bath",
+    "compounds": [
+      "bathtub",
+      "bathrobe",
+      "bathroom"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra188",
+    "clues": [
+      "room",
+      "mate",
+      "act"
+    ],
+    "answer": "class",
+    "compounds": [
+      "classroom",
+      "classmate",
+      "class act"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra189",
+    "clues": [
+      "guard",
+      "boat",
+      "style"
+    ],
+    "answer": "life",
+    "compounds": [
+      "lifeguard",
+      "lifeboat",
+      "lifestyle"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra190",
+    "clues": [
+      "ship",
+      "suit",
+      "bar"
+    ],
+    "answer": "space",
+    "compounds": [
+      "spaceship",
+      "spacesuit",
+      "spacebar"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra191",
+    "clues": [
+      "box",
+      "break",
+      "time"
+    ],
+    "answer": "lunch",
+    "compounds": [
+      "lunchbox",
+      "lunch break",
+      "lunchtime"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra192",
+    "clues": [
+      "board",
+      "park",
+      "roller"
+    ],
+    "answer": "skate",
+    "compounds": [
+      "skateboard",
+      "skatepark",
+      "roller skate"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra193",
+    "clues": [
+      "pit",
+      "band",
+      "rest"
+    ],
+    "answer": "arm",
+    "compounds": [
+      "armpit",
+      "armband",
+      "armrest"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra194",
+    "clues": [
+      "lace",
+      "tie",
+      "line"
+    ],
+    "answer": "neck",
+    "compounds": [
+      "necklace",
+      "necktie",
+      "neckline"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra195",
+    "clues": [
+      "bleed",
+      "dive",
+      "ring"
+    ],
+    "answer": "nose",
+    "compounds": [
+      "nosebleed",
+      "nosedive",
+      "nose ring"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra196",
+    "clues": [
+      "nail",
+      "print",
+      "tack"
+    ],
+    "answer": "thumb",
+    "compounds": [
+      "thumbnail",
+      "thumbprint",
+      "thumbtack"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra197",
+    "clues": [
+      "wash",
+      "piece",
+      "watering"
+    ],
+    "answer": "mouth",
+    "compounds": [
+      "mouthwash",
+      "mouthpiece",
+      "mouthwatering"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra198",
+    "clues": [
+      "box",
+      "stick",
+      "maker"
+    ],
+    "answer": "match",
+    "compounds": [
+      "matchbox",
+      "matchstick",
+      "matchmaker"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra199",
+    "clues": [
+      "ball",
+      "camp",
+      "board"
+    ],
+    "answer": "base",
+    "compounds": [
+      "baseball",
+      "base camp",
+      "baseboard"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra200",
+    "clues": [
+      "nut",
+      "pod",
+      "soup"
+    ],
+    "answer": "pea",
+    "compounds": [
+      "peanut",
+      "pea pod",
+      "pea soup"
+    ],
+    "tier": 1
+  },
+  {
+    "id": "ra201",
+    "clues": [
+      "town",
+      "writer",
+      "pepper"
+    ],
+    "answer": "ghost",
+    "compounds": [
+      "ghost town",
+      "ghostwriter",
+      "ghost pepper"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra202",
+    "clues": [
+      "box",
+      "puppet",
+      "eye"
+    ],
+    "answer": "shadow",
+    "compounds": [
+      "shadowbox",
+      "shadow puppet",
+      "eyeshadow"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra203",
+    "clues": [
+      "loafer",
+      "pincher",
+      "lucky"
+    ],
+    "answer": "penny",
+    "compounds": [
+      "penny loafer",
+      "penny-pincher",
+      "lucky penny"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra204",
+    "clues": [
+      "ball",
+      "clear",
+      "ice"
+    ],
+    "answer": "crystal",
+    "compounds": [
+      "crystal ball",
+      "crystal clear",
+      "ice crystal"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra205",
+    "clues": [
+      "fright",
+      "coach",
+      "center"
+    ],
+    "answer": "stage",
+    "compounds": [
+      "stage fright",
+      "stagecoach",
+      "center stage"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra206",
+    "clues": [
+      "shot",
+      "play",
+      "sun"
+    ],
+    "answer": "screen",
+    "compounds": [
+      "screenshot",
+      "screenplay",
+      "sunscreen"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra207",
+    "clues": [
+      "picture",
+      "time",
+      "main"
+    ],
+    "answer": "frame",
+    "compounds": [
+      "picture frame",
+      "time frame",
+      "mainframe"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra208",
+    "clues": [
+      "story",
+      "book",
+      "under"
+    ],
+    "answer": "cover",
+    "compounds": [
+      "cover story",
+      "book cover",
+      "undercover"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra209",
+    "clues": [
+      "music",
+      "cheat",
+      "balance"
+    ],
+    "answer": "sheet",
+    "compounds": [
+      "sheet music",
+      "cheat sheet",
+      "balance sheet"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra210",
+    "clues": [
+      "front",
+      "turner",
+      "home"
+    ],
+    "answer": "page",
+    "compounds": [
+      "front page",
+      "page-turner",
+      "homepage"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra211",
+    "clues": [
+      "bedtime",
+      "board",
+      "short"
+    ],
+    "answer": "story",
+    "compounds": [
+      "bedtime story",
+      "storyboard",
+      "short story"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra212",
+    "clues": [
+      "sound",
+      "fast",
+      "record"
+    ],
+    "answer": "track",
+    "compounds": [
+      "soundtrack",
+      "fast track",
+      "track record"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra213",
+    "clues": [
+      "player",
+      "broken",
+      "world"
+    ],
+    "answer": "record",
+    "compounds": [
+      "record player",
+      "broken record",
+      "world record"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra214",
+    "clues": [
+      "duct",
+      "measure",
+      "red"
+    ],
+    "answer": "tape",
+    "compounds": [
+      "duct tape",
+      "tape measure",
+      "red tape"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra215",
+    "clues": [
+      "paper",
+      "buzz",
+      "clear"
+    ],
+    "answer": "cut",
+    "compounds": [
+      "paper cut",
+      "buzz cut",
+      "clear-cut"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra216",
+    "clues": [
+      "fast",
+      "jail",
+      "coffee"
+    ],
+    "answer": "break",
+    "compounds": [
+      "breakfast",
+      "jailbreak",
+      "coffee break"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra217",
+    "clues": [
+      "mug",
+      "head",
+      "moon"
+    ],
+    "answer": "shot",
+    "compounds": [
+      "mugshot",
+      "headshot",
+      "moonshot"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra218",
+    "clues": [
+      "word",
+      "boarding",
+      "free"
+    ],
+    "answer": "pass",
+    "compounds": [
+      "password",
+      "boarding pass",
+      "free pass"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra219",
+    "clues": [
+      "rain",
+      "mate",
+      "reality"
+    ],
+    "answer": "check",
+    "compounds": [
+      "rain check",
+      "checkmate",
+      "reality check"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra220",
+    "clues": [
+      "fork",
+      "black",
+      "perfect"
+    ],
+    "answer": "pitch",
+    "compounds": [
+      "pitchfork",
+      "pitch-black",
+      "pitch-perfect"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra221",
+    "clues": [
+      "door",
+      "mouse",
+      "tourist"
+    ],
+    "answer": "trap",
+    "compounds": [
+      "trapdoor",
+      "mousetrap",
+      "tourist trap"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra222",
+    "clues": [
+      "safety",
+      "fish",
+      "worth"
+    ],
+    "answer": "net",
+    "compounds": [
+      "safety net",
+      "fishnet",
+      "net worth"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra223",
+    "clues": [
+      "spider",
+      "site",
+      "dark"
+    ],
+    "answer": "web",
+    "compounds": [
+      "spiderweb",
+      "website",
+      "dark web"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra224",
+    "clues": [
+      "slip",
+      "top",
+      "hole"
+    ],
+    "answer": "knot",
+    "compounds": [
+      "slipknot",
+      "topknot",
+      "knothole"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra225",
+    "clues": [
+      "hole",
+      "belt",
+      "feedback"
+    ],
+    "answer": "loop",
+    "compounds": [
+      "loophole",
+      "belt loop",
+      "feedback loop"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra226",
+    "clues": [
+      "worm",
+      "left",
+      "coat"
+    ],
+    "answer": "hook",
+    "compounds": [
+      "hookworm",
+      "left hook",
+      "coat hook"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra227",
+    "clues": [
+      "egg",
+      "sea",
+      "shock"
+    ],
+    "answer": "shell",
+    "compounds": [
+      "eggshell",
+      "seashell",
+      "shell shock"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra228",
+    "clues": [
+      "fish",
+      "gray",
+      "pay"
+    ],
+    "answer": "scale",
+    "compounds": [
+      "fish scale",
+      "grayscale",
+      "pay scale"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra229",
+    "clues": [
+      "chicken",
+      "span",
+      "left"
+    ],
+    "answer": "wing",
+    "compounds": [
+      "chicken wing",
+      "wingspan",
+      "left wing"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra230",
+    "clues": [
+      "coat",
+      "spin",
+      "pony"
+    ],
+    "answer": "tail",
+    "compounds": [
+      "coattail",
+      "tailspin",
+      "ponytail"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra231",
+    "clues": [
+      "wish",
+      "funny",
+      "dry"
+    ],
+    "answer": "bone",
+    "compounds": [
+      "wishbone",
+      "funny bone",
+      "bone-dry"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra232",
+    "clues": [
+      "deep",
+      "tight",
+      "pig"
+    ],
+    "answer": "skin",
+    "compounds": [
+      "skin-deep",
+      "skintight",
+      "pigskin"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra233",
+    "clues": [
+      "hound",
+      "bad",
+      "stream"
+    ],
+    "answer": "blood",
+    "compounds": [
+      "bloodhound",
+      "bad blood",
+      "bloodstream"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra234",
+    "clues": [
+      "beer",
+      "square",
+      "canal"
+    ],
+    "answer": "root",
+    "compounds": [
+      "root beer",
+      "square root",
+      "root canal"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra235",
+    "clues": [
+      "bird",
+      "money",
+      "mustard"
+    ],
+    "answer": "seed",
+    "compounds": [
+      "birdseed",
+      "seed money",
+      "mustard seed"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra236",
+    "clues": [
+      "bay",
+      "clover",
+      "gold"
+    ],
+    "answer": "leaf",
+    "compounds": [
+      "bay leaf",
+      "cloverleaf",
+      "gold leaf"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra237",
+    "clues": [
+      "olive",
+      "tree",
+      "manager"
+    ],
+    "answer": "branch",
+    "compounds": [
+      "olive branch",
+      "tree branch",
+      "branch manager"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra238",
+    "clues": [
+      "main",
+      "live",
+      "jet"
+    ],
+    "answer": "stream",
+    "compounds": [
+      "mainstream",
+      "livestream",
+      "jet stream"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra239",
+    "clues": [
+      "high",
+      "rip",
+      "pool"
+    ],
+    "answer": "tide",
+    "compounds": [
+      "high tide",
+      "riptide",
+      "tide pool"
+    ],
+    "tier": 2
+  },
+  {
+    "id": "ra240",
+    "clues": [
+      "pepper",
+      "condition",
+      "spear"
+    ],
+    "answer": "mint",
+    "compounds": [
+      "peppermint",
+      "mint condition",
+      "spearmint"
     ],
     "tier": 2
   }

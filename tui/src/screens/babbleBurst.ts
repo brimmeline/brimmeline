@@ -1,5 +1,5 @@
 import { line, lineEdit } from '../lineEdit.ts';
-import { BOLD, type Canvas, textWidth, truncate } from '../ansi.ts';
+import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
 import {
   BABBLE_GRACE_MS, CLOSE_LINK_COSINE, babbleRoundCadence, babbleRoundThreeText, createBabbleBurstState,
   scoreDivergence, startBabbleBurst, startNextBabbleRound, submitBabbleEntry, summarizeBabbleBurst, tickBabbleBurst,
@@ -11,7 +11,7 @@ import type { Palette } from '../theme.ts';
 import { clock, type Hint, progress, type Rect } from '../ui.ts';
 import { DrillScreen } from './drillBase.ts';
 
-const ROUNDS = ['Easy category', 'Disconnected', 'Open angles'];
+const ROUNDS = ['Category', 'Unrelated words', 'Ideas'];
 
 const RAIL_WIDTH = 17;
 const railCell = (distance: number) => Math.round(distance / 100 * (RAIL_WIDTH - 1));
@@ -169,37 +169,48 @@ export class BabbleBurstDrill extends DrillScreen {
     const title = `${beat ? 'Next · ' : ''}Round ${round + 1} · ${ROUNDS[round]}`;
     c.center(x, w, y + 3, title, { fg: p.body });
     const prompt = round === 1
-      ? 'Start with any word, then jump far from all others'
+      ? 'Start with any word, then enter words as different in meaning as possible from all words entered so far.'
       : s.prompts[round];
-    c.center(x, w, y + 4, prompt, { fg: p.accent, attr: BOLD });
     if (beat) {
+      let by = y + 4;
+      for (const ln of wrap(prompt, w)) c.center(x, w, by++, ln, { fg: p.accent, attr: BOLD });
+      by++;
       if (round === 1 && getDivergenceTable()) {
-        c.center(x, w, y + 6, 'No link to Round 1 — pick any random word to start.', { fg: p.body });
-        c.center(x, w, y + 7, 'Scored across every pair (built-in 40k dictionary).', { fg: p.body });
-      } else c.center(x, w, y + 6, round === 1 ? 'No link to Round 1 — pick any word, keep all far apart.' : 'Any angle counts. Start thinking now.', { fg: p.body });
-      c.center(x, w, y + 8, 'Space to continue', { fg: p.accent, attr: BOLD });
+        for (const ln of wrap('No link to Round 1 — pick any word to start. Scored 0–100 by comparing every word against every other Round 2 word (40k offline dictionary).', w)) {
+          c.center(x, w, by++, ln, { fg: p.body });
+        }
+      } else {
+        const sub = round === 1
+          ? 'No link to Round 1 — pick any word to start, then keep each new word unrelated to all earlier ones.'
+          : 'Any idea counts. Start thinking now.';
+        for (const ln of wrap(sub, w)) c.center(x, w, by++, ln, { fg: p.body });
+      }
+      c.center(x, w, by + 1, 'Space to continue', { fg: p.accent, attr: BOLD });
       return;
     }
 
+    const promptLines = wrap(prompt, w).slice(0, 2);
+    promptLines.forEach((ln, i) => c.center(x, w, y + 4 + i, ln, { fg: p.accent, attr: BOLD }));
+    const inputY = y + 5 + promptLines.length;
     const offset = Math.max(0, this.field.cursor - (w - 6));
-    c.fill(x, y + 6, w, 1, ' ', { bg: p.surface2 });
-    c.text(x + 1, y + 6, offset ? '…' : '›', { fg: p.accent });
-    c.text(x + 3, y + 6, this.field.chars.slice(offset, offset + w - 4).join(''), { fg: p.ink });
-    c.set(x + 3 + this.field.cursor - offset, y + 6, this.field.chars[this.field.cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
+    c.fill(x, inputY, w, 1, ' ', { bg: p.surface2 });
+    c.text(x + 1, inputY, offset ? '…' : '›', { fg: p.accent });
+    c.text(x + 3, inputY, this.field.chars.slice(offset, offset + w - 4).join(''), { fg: p.ink });
+    c.set(x + 3 + this.field.cursor - offset, inputY, this.field.chars[this.field.cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
     const roundEntries = s.entries.filter(entry => entry.round === round);
     const lastInRound = roundEntries.at(-1);
     const linked = round === 1 && lastInRound?.linked;
     const cue = s.phase === 'idle' ? `Type or press Space to start · 3 × ${s.roundMs / 1000} seconds`
       : s.phase === 'grace' ? `Finish this entry · Enter adds it to round ${round + 1}`
-      : linked ? 'Close link — jump further'
+      : linked ? 'Close link — pick a word further in meaning'
       : round === 1 && lastInRound?.recognized === false ? 'Counted · not in built-in dictionary (try common words)'
       : round === 1 && roundEntries.length === 0 ? 'Start with any random word — no link to Round 1.'
-      : round === 2 ? 'Any angle counts.' : 'Type a word or phrase, then press Enter.';
-    c.center(x, w, y + 7, cue, { fg: linked ? p.danger : p.body });
+      : round === 2 ? 'Any idea counts.' : 'Type a word or phrase, then press Enter.';
+    c.center(x, w, inputY + 1, cue, { fg: linked ? p.danger : p.body });
     let col = x;
-    let row = y + 9;
+    let row = inputY + 3;
     if (round === 1) {
-      distanceBar(c, x, w, y + 8, lastInRound, roundEntries.length, getDivergenceTable() !== null, p);
+      distanceBar(c, x, w, inputY + 2, lastInRound, roundEntries.length, getDivergenceTable() !== null, p);
       row++;
     }
     for (const entry of s.entries.slice(-12).reverse()) {

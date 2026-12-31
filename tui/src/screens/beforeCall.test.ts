@@ -115,7 +115,7 @@ test('impromptu (Nº 07: RHETORIC): 5-choice argument flow runs end to end with 
     assert.match(t.flat(), /\[1\].*\[5\]/u);
     if (i === 0) t.press('p', 200); // peek
     t.press('1', 300); // lock choice 1
-    assert.match(t.flat(), /Answer:/u);
+    assert.match(t.flat(), /Best answer:/u);
     t.press(' ', 300); // advance
   }
   assert.equal(t.drill.finished(), true);

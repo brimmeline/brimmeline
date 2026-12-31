@@ -15,7 +15,6 @@ const sharedSources = new Set([
   'app/src/core/isoDay.ts',
   'app/src/core/keybindings.ts',
   'app/src/core/longPassages.ts',
-  'app/src/core/mentalMath.ts',
   'app/src/core/probe.ts',
   'app/src/core/quickConnections.ts',
   'app/src/core/readRetell.ts',
@@ -25,6 +24,7 @@ const sharedSources = new Set([
   'app/src/core/sessionRunner.ts',
   'app/src/core/spatialGrid.ts',
   'app/src/core/storage.ts',
+  'app/src/core/sync.ts',
   'app/src/core/types.ts',
   'app/src/core/velocityRush.ts',
 ]);

@@ -116,8 +116,8 @@ export class RunningCountDrill extends DrillScreen {
         return opt.id === s.pace ? `[${tag}]` : ` ${tag} `;
       });
       line(4, speeds.join(' '), p.ink, BOLD);
-      line(6, cards ? 'Blackjack Hi-Lo: 2–6 = +1 · 7–9 = 0 · 10/J/Q/K/A = −1' : 'Count from zero: ▲ = +1 · ▼ = −1 · · = 0');
-      line(7, 'Stop the stream the exact instant you hit the target.');
+      line(6, cards ? 'Hi-Lo cards: 2–6 = +1 · 7–9 = 0 · 10/J/Q/K/A = −1' : 'Count from zero: ▲ = +1 · ▼ = −1 · dot = 0');
+      line(7, 'Press Space the exact instant your total hits the target.');
       line(9, 'Space to begin · C switches Symbols / Hi-Lo cards', p.accent);
     } else if (s.phase === 'review') {
       line(2, countVerdict(s), s.outcome === 'landed' ? p.good : p.danger, BOLD);
@@ -128,7 +128,7 @@ export class RunningCountDrill extends DrillScreen {
         return s.outcome !== 'missed' && i === s.tape.length - 1 ? `>${marked}<` : marked;
       });
       wrap(tape.join(' '), w).forEach((row, i) => line(5 + i, row, p.ink, BOLD));
-      line(8, s.outcome === 'missed' ? '[ ] crossing' : '[ ] crossing    > < your stop', p.muted);
+      line(8, s.outcome === 'missed' ? '[ ] target reached' : '[ ] target reached    > < your stop', p.muted);
       line(10, 'Space for next', p.accent);
       return;
     } else {
@@ -136,11 +136,11 @@ export class RunningCountDrill extends DrillScreen {
       if (run.rule) {
         line(3, s.phase === 'brief'
           ? `IF ${run.rule.label} APPEARS → TARGET BECOMES ${countTarget(run.rule.target)}`
-          : '▰ 1 rule active', p.accent);
+          : 'Remember the rule', p.accent);
       }
       if (s.phase === 'brief') {
         line(6, 'Start from zero', p.body);
-        line(8, 'Space to start stream', p.accent, BOLD);
+        line(8, 'Space to start counting', p.accent, BOLD);
       } else if (!isCountFlipBlank(s, now)) {
         const label = s.tape.at(-1)!.label;
         const glyph = GLYPHS[label];
@@ -148,6 +148,6 @@ export class RunningCountDrill extends DrillScreen {
         else bigText(c, x + Math.floor((w - bigTextWidth(label)) / 2), y + 5, label, p.accent);
       }
     }
-    line(11, cards ? '2–6 +1    7–9 0    10/J/Q/K/A −1' : '▲ +1    ▼ −1    · 0' + (run?.rule ? '    ◆ 0' : ''), p.muted);
+    line(11, cards ? '2–6 +1    7–9 0    10/J/Q/K/A −1' : '▲ +1    ▼ −1    dot 0' + (run?.rule ? '    ◆ 0' : ''), p.muted);
   }
 }

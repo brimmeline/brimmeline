@@ -82,13 +82,16 @@ export class IgnitionDrill extends DrillScreen {
     };
 
     if (!s.acknowledged) {
-      heading(y, 'BREATH');
+      const topY = area.y + Math.max(0, Math.floor((area.h - 11) / 2));
+      heading(topY, 'BREATH');
       const modes = s.mode === 'energize' ? '[1 Energize]   2 Settle ' : ' 1 Energize   [2 Settle]';
-      c.center(x, width, y + 2, modes, { fg: p.accent, attr: BOLD });
-      copy(y + 4, s.mode === 'settle'
-        ? 'Six calm physiological sighs (double inhale, long slow exhale). Guide fades mid-set so you carry the tempo.'
-        : 'Seated upright only. Zero breath holds. Stop if lightheaded. Guide fades mid-set; palm presses stay hands-free.');
-      c.center(x, width, y + 8, 'Space to begin seated', { fg: p.accent });
+      c.center(x, width, topY + 2, modes, { fg: p.accent, attr: BOLD });
+      const desc = s.mode === 'settle'
+        ? 'Six slow sighs: breathe in twice, then exhale slowly. Sit upright. Never hold your breath. Stop if lightheaded.'
+        : 'Two sets of brisk nasal inhales, then three 5 s palm presses. Sit upright. Never hold your breath. Stop if lightheaded. Skip brisk breaths if pregnant, epileptic, or managing a cardiovascular condition.';
+      const lines = wrap(desc, width);
+      lines.forEach((line, i) => c.center(x, width, topY + 4 + i, line, { fg: p.body }));
+      c.center(x, width, Math.min(area.y + area.h - 1, topY + 5 + lines.length), 'Space to begin seated', { fg: p.accent });
       return;
     }
     if (s.finished) {
@@ -110,12 +113,12 @@ export class IgnitionDrill extends DrillScreen {
       : view.phase === 'press' ? `Press ${view.index + 1}/${view.count}`
       : view.phase === 'prep' ? 'Prepare to press' : 'Reset breath';
     const [cue, instruction] = !view.guided
-      ? ['Carry the cadence', 'Guide faded — hold the tempo on your own (Space optionally taps inhales).']
+      ? ['Keep the rhythm', 'Guide faded — keep the same rhythm on your own (Space optionally taps inhales).']
       : {
           inhale: settling ? ['Inhale through nose', 'Fill most of your lungs smoothly.'] : brisk ? ['Inhale', 'Take a small, brisk breath through the nose.'] : ['Breathe in', 'Take one easy breath at a normal depth.'],
-          'inhale-2': ['Short top-off sniff', 'One brief second sniff at the top.'],
+          'inhale-2': ['One more small sniff', 'Take a brief second breath in at the top.'],
           release: settling ? ['Long slow exhale', 'Let the breath out slow and quiet.'] : ['Let the breath out', 'Let it out gently.'],
-          rest: ['Soften', 'Pause naturally before the next inhale.'],
+          rest: ['Relax', 'Pause naturally before the next inhale.'],
           prepare: [`Palms together · press in ${ignitionPrepCount(view)}`, 'Bring your palms to chest height. Keep breathing.'],
           squeeze: ['Press palms', 'Press palms together or clench both fists. Keep breathing.'],
           'let-go': ['Release hands', 'Soften your hands. Keep breathing normally.'],
@@ -132,7 +135,7 @@ export class IgnitionDrill extends DrillScreen {
     if (view.guided) c.hline(start, y + 7, Math.round(meterWidth * view.level), { fg: p.accent });
     const drift = ignitionMeanDriftMs(s);
     if (view.guided && s.taps > 0 && drift !== null) {
-      c.center(x, width, y + 9, `Rhythm tap drift: ±${drift} ms`, { fg: p.muted });
+      c.center(x, width, y + 9, `Average timing gap: ${drift} ms`, { fg: p.muted });
     }
   }
 }

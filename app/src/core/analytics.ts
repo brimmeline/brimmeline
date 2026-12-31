@@ -165,7 +165,8 @@ function measuredPoint(session: SessionRecord): DumbbellPoint | null {
 }
 
 export function buildDumbbellSeries(sessions: SessionRecord[]): DumbbellPoint[] {
-  const points = sessions.map(measuredPoint).filter((point) => point !== null);
+  const ordered = [...sessions].sort((a, b) => Date.parse(a.completedAtIso) - Date.parse(b.completedAtIso));
+  const points = ordered.map(measuredPoint).filter((point) => point !== null);
   return points.length > 0 ? points : SAMPLE_DUMBBELL_POINTS.map((point) => ({ ...point }));
 }
 
@@ -194,9 +195,9 @@ export const exerciseScores = {
   'velocity-rush': { metric: 'solved', label: 'Solved', unit: 'items' },
   'quick-connections': { metric: 'solved', label: 'Links solved', unit: 'links' },
   'babble-burst': { metric: 'uniqueCount', label: 'Unique entries', unit: 'entries' },
-  'running-count': { metric: 'probesCorrect', label: 'Probes cleared', unit: 'probes' },
-  'spatial-grid': { metric: 'cellsCleared', label: 'Cells recalled', unit: 'cells' },
-  'impromptu-brief': { metric: 'beatsHit', label: 'Judgments', unit: 'judgments' },
+  'running-count': { metric: 'probesCorrect', label: 'Exact stops', unit: 'stops' },
+  'spatial-grid': { metric: 'cellsCleared', label: 'Squares placed', unit: 'squares' },
+  'impromptu-brief': { metric: 'beatsHit', label: 'Correct answers', unit: 'correct' },
 } as const;
 
 export type ScorableDrillId = keyof typeof exerciseScores;
@@ -229,14 +230,23 @@ function primaryScore(summary: DrillSummary, drillId: ScorableDrillId): number |
   return unit === '%' ? score * 100 : score;
 }
 
-export function usualScoreForDrill(sessions: readonly SessionRecord[], drillId: DrillId): number | null {
+export function usualScoreForDrill(
+  sessions: readonly SessionRecord[],
+  drillId: DrillId,
+  options?: { tier?: string | null; surface?: AppSurface | 'all' },
+): number | null {
   if (!Object.hasOwn(exerciseScores, drillId)) return null;
+  const tier = options?.tier ?? null;
+  const surface = options?.surface ?? 'all';
   const values: number[] = [];
   const unique = new Map(sessions.map((session) => [session.id, session]));
   for (const session of unique.values()) {
-    // A session contributes its latest scored occurrence of the drill.
+    if (surface !== 'all' && session.surface !== surface) continue;
+    // A session contributes its latest scored occurrence of the drill (matching tier when specified).
     for (let i = session.drillSummaries.length - 1; i >= 0; i--) {
-      const value = primaryScore(session.drillSummaries[i], drillId as ScorableDrillId);
+      const summary = session.drillSummaries[i];
+      if (tier && summary.tier !== tier) continue;
+      const value = primaryScore(summary, drillId as ScorableDrillId);
       if (value === null) continue;
       values.push(value);
       break;

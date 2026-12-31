@@ -3,8 +3,8 @@ import { KeyboardSettings } from './keyboard.ts';
 import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
 import {
-  ACTIVE_DRILL_IDS, DRILLS, isActiveDrillId, MAX_SAVED_SEQUENCES, MAX_SEQUENCE_NAME_LEN,
-  resolveKeybindings, ROUTINES, type SavedSequence, type StateShifterDrillId,
+  ACTIVE_DRILL_IDS, activeSavedSequences, DRILLS, isActiveDrillId, markSequenceDeleted, MAX_SAVED_SEQUENCES,
+  MAX_SEQUENCE_NAME_LEN, resolveKeybindings, ROUTINES, type SavedSequence, type StateShifterDrillId,
 } from '../core.ts';
 import { isPrintable, navigationKey, type Key } from '../input.ts';
 import { line, lineEdit, type LineState } from '../lineEdit.ts';
@@ -39,7 +39,7 @@ export class LauncherScreen implements Screen {
   }
 
   private get savedSequences(): readonly SavedSequence[] {
-    return this.app.prefs.savedSequences ?? [];
+    return activeSavedSequences(this.app.prefs.savedSequences);
   }
 
   nextFrame(now: number): number | null {
@@ -64,7 +64,8 @@ export class LauncherScreen implements Screen {
   private saveCurrentSequence(name: string, now: number): void {
     const trimmed = name.trim().replace(/\s+/g, ' ').slice(0, MAX_SEQUENCE_NAME_LEN);
     if (!trimmed || this.sequence.length === 0) return;
-    const existing = this.savedSequences;
+    const allStored = this.app.prefs.savedSequences ?? [];
+    const existing = activeSavedSequences(allStored);
     const match = existing.find((s) => s.name.toLowerCase() === trimmed.toLowerCase());
     if (!match && existing.length >= MAX_SAVED_SEQUENCES) {
       this.flash(`Up to ${MAX_SAVED_SEQUENCES} saved sequences`, now);
@@ -76,10 +77,11 @@ export class LauncherScreen implements Screen {
       drills: [...this.sequence],
       updatedAtIso: new Date().toISOString(),
     };
-    const next = [entry, ...existing.filter((s) => s.id !== entry.id)].slice(0, MAX_SAVED_SEQUENCES);
+    const next = [entry, ...allStored.filter((s) => s.id !== entry.id)];
     this.app.savePrefs({ savedSequences: next });
+    this.app.syncIfEnabled();
     this.flash(this.app.prefs.syncEnabled
-      ? `Saved "${trimmed}" · in Routines tab (→) & synced`
+      ? `Saved "${trimmed}" · in Routines tab (→) · sync on`
       : `Saved "${trimmed}" · in Routines tab (→)`, now);
   }
 
@@ -126,9 +128,11 @@ export class LauncherScreen implements Screen {
       if (this.tab === 'routines' && this.routineIndex >= ROUTINES.length) {
         const target = this.savedSequences[this.routineIndex - ROUTINES.length];
         if (target) {
-          const next = this.savedSequences.filter((s) => s.id !== target.id);
+          const next = markSequenceDeleted(app.prefs.savedSequences, target.id);
           app.savePrefs({ savedSequences: next });
-          this.selected = Math.min(this.routineIndex, ROUTINES.length + next.length - 1);
+          app.syncIfEnabled();
+          const activeCount = activeSavedSequences(next).length;
+          this.selected = Math.min(this.routineIndex, ROUTINES.length + activeCount - 1);
           this.flash(`Removed saved sequence "${target.name}"`, now);
         }
         return;

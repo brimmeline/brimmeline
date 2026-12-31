@@ -8,6 +8,7 @@ import { isChar, type Key } from '../input.ts';
 import type { Palette } from '../theme.ts';
 import type { Hint, Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
+import { stack } from './readRetell.ts';
 
 type Span = readonly [text: string, style: Style];
 interface Row { spans: readonly Span[]; gap?: boolean }
@@ -102,27 +103,25 @@ export class ImpromptuBriefDrill extends DrillScreen {
 
     if (s.phase === 'idle') {
       const total = rhetoricRoundCount(s);
-      const rows: Row[] = [
-        { spans: [['Nº 07: RHETORIC', { fg: p.accent, attr: BOLD }]] },
-        GAP,
-        ...flow([['Read a short argument and name the logical gap in your head. When five choices open, the passage tucks down to its one-line claim.', { fg: p.body }]], w),
-        GAP,
-        { spans: [[`${total} arguments · 5 choices each · P peeks`, { fg: p.muted }]] },
-        GAP,
-        { spans: [['Space to begin', { fg: p.accent, attr: BOLD }]] },
-      ];
-      return this.draw(c, area, rows);
+      return stack(c, area, [
+        { text: 'Nº 07: RHETORIC', style: { fg: p.accent, attr: BOLD } },
+        null,
+        { text: 'Read a short argument and answer the question above it in your head. When five choices open, only the main claim stays visible.', style: { fg: p.body } },
+        null,
+        { text: `${total} arguments · 5 choices each · P peeks · quick clean ≤5.5 s`, style: { fg: p.muted } },
+        null,
+        { text: 'Space to begin', style: { fg: p.accent, attr: BOLD } },
+      ]);
     }
 
     if (this.finished()) {
       const score = rhetoricScore(s);
-      const rows: Row[] = [
-        { spans: [['Nº 07: RHETORIC complete', { fg: p.accent, attr: BOLD }]] },
-        GAP,
-        { spans: [[`Correct ${score.correct}/${score.total} · Read ${(score.medianReadMs / 1000).toFixed(1)}s · Lock ${(score.medianLockMs / 1000).toFixed(1)}s`, { fg: p.ink, attr: BOLD }]] },
-        { spans: [[`${score.cleanLocks} clean lock${score.cleanLocks === 1 ? '' : 's'} (≤${(RHETORIC_CLEAN_LOCK_MS / 1000).toFixed(1)}s)${score.peeks ? ` · ${score.peeks} peek${score.peeks === 1 ? '' : 's'}` : ''}`, { fg: p.muted }]] },
-      ];
-      return this.draw(c, area, rows);
+      return stack(c, area, [
+        { text: 'Nº 07: RHETORIC complete', style: { fg: p.accent, attr: BOLD } },
+        null,
+        { text: `Correct ${score.correct}/${score.total} · Read ${(score.medianReadMs / 1000).toFixed(1)}s · Answer ${(score.medianLockMs / 1000).toFixed(1)}s`, style: { fg: p.ink, attr: BOLD } },
+        { text: `${score.cleanLocks} quick no-peek answer${score.cleanLocks === 1 ? '' : 's'} (≤${(RHETORIC_CLEAN_LOCK_MS / 1000).toFixed(1)}s)${score.peeks ? ` · ${score.peeks} peek${score.peeks === 1 ? '' : 's'}` : ''}`, style: { fg: p.muted } },
+      ]);
     }
 
     this.renderRound(c, area, w, p);
@@ -136,8 +135,8 @@ export class ImpromptuBriefDrill extends DrillScreen {
 
     if (s.phase === 'reading') {
       rows.push(...flow([[round.item.passage, { fg: p.ink }]], w), GAP);
-      rows.push(...flow([['Form your diagnosis first. The passage tucks away when choices open.', { fg: p.muted }]], w));
-      rows.push(GAP, { spans: [['[Space] I see it · show choices', { fg: p.accent, attr: BOLD }]] });
+      rows.push(...flow([['Think of your answer first. Only the main claim stays visible when choices open.', { fg: p.muted }]], w));
+      rows.push(GAP, { spans: [['[Space] Show five choices', { fg: p.accent, attr: BOLD }]] });
     } else if (s.phase === 'choices') {
       rows.push(...flow([[`“${round.item.foldedClaim}”`, { fg: p.body }]], w));
       if (s.peeked) rows.push(...flow([[round.item.passage, { fg: p.muted }]], w));
@@ -146,10 +145,12 @@ export class ImpromptuBriefDrill extends DrillScreen {
         rows.push(...flow([[`[${i + 1}]`, { fg: p.accent, attr: BOLD }], [round.item.choices[origIdx], { fg: p.ink }]], w, 4));
       });
     } else if (last) {
-      const headline = last.cleanLock ? `Clean lock · ${(last.lockMs / 1000).toFixed(1)}s`
-        : last.correct ? `Correct · ${(last.lockMs / 1000).toFixed(1)}s` : 'Not quite';
+      const chosenNum = round.choiceOrder.indexOf(last.chosenIndex) + 1;
+      const headline = last.cleanLock ? `Correct, quick, no peek · ${(last.lockMs / 1000).toFixed(1)}s`
+        : last.correct ? `Correct · ${(last.lockMs / 1000).toFixed(1)}s${last.peeked ? ' · peeked' : ''}`
+        : `Not quite · you chose ${chosenNum}`;
       rows.push({ spans: [[headline, { fg: last.correct ? p.good : p.danger, attr: BOLD }]] });
-      rows.push(...flow([['Answer:', { fg: p.muted }], [round.item.choices[0], { fg: p.ink, attr: BOLD }]], w), GAP);
+      rows.push(...flow([['Best answer:', { fg: p.muted }], [round.item.choices[0], { fg: p.ink, attr: BOLD }]], w), GAP);
       rows.push(...flow([[round.item.explanation, { fg: p.body }]], w), GAP);
       rows.push({ spans: [['Space to continue', { fg: p.accent }]] });
     }

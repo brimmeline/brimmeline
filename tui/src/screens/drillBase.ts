@@ -132,9 +132,9 @@ export abstract class DrillScreen implements Screen {
 
     const done = this.finished();
     const nav: Hint[] = done
-      ? [['Enter', 'continue'], ['Ctrl+F', "I'm ready"], ['Esc Esc', 'leave']]
+      ? [['Enter', 'continue'], ['Esc Esc', 'leave']]
       : [...(this.isInterlude ? [['Space', 'continue']] as Hint[] : this.keyHints()),
-        ['Tab', 'next'], ['Ctrl+F', this.editing ? 'right' : "I'm ready"], ['Esc Esc', 'leave']];
+        ['Tab', 'skip'], ['Ctrl+F', this.editing ? 'right' : 'finish'], ['Esc Esc', 'leave']];
     const width = c.width - 4;
     const rows = hintRows(width, nav);
     hints(c, { x: 2, y: 2, w: width, h: rows }, nav, p);

@@ -76,6 +76,8 @@ export interface RenderPixelOptions {
   /** Override exact output pixel size (used for 1:1 pixel-exact captures). */
   pixelWidth?: number;
   pixelHeight?: number;
+  /** Maximum dimension cap; defaults to 1200 when settled or 840 while animating. */
+  cap?: number;
 }
 
 interface PixelGeometry {
@@ -113,7 +115,7 @@ function computePixelGeometry(
     // or downscale cleanly instead of bilinearly upscaling a blurry low-res buffer.
     const rawW = Math.max(24, Math.round(cols * 20));
     const rawH = Math.max(24, Math.round(rows * 40));
-    const cap = 1200;
+    const cap = opts?.cap ?? 1200;
     const shrink = Math.min(1, cap / Math.max(rawW, rawH));
     width = Math.max(24, Math.round(rawW * shrink));
     height = Math.max(24, Math.round(rawH * shrink));
@@ -229,7 +231,7 @@ export class KittyPlateRenderer {
   private ensureSteel(cols: number, rows: number, palette: Palette, opts?: RenderPixelOptions): SteelCache {
     const key = opts?.pixelWidth && opts?.pixelHeight
       ? `px:${opts.pixelWidth}x${opts.pixelHeight}:${palette.name}`
-      : `${cols}x${rows}:${palette.name}`;
+      : `${cols}x${rows}:${opts?.cap ?? 1200}:${palette.name}`;
     if (this.steel && this.steel.key === key) return this.steel;
 
     const g = computePixelGeometry(cols, rows, opts);
@@ -413,7 +415,9 @@ export class KittyPlateRenderer {
     if (!force && this.active && sig === this.lastSignature) return '';
     this.lastSignature = sig;
     this.active = true;
-    const { rgb, width, height } = this.renderPixels(sim, place.cols, place.rows, palette);
+    const { rgb, width, height } = this.renderPixels(sim, place.cols, place.rows, palette, {
+      cap: sim.settled ? 1200 : 840,
+    });
     return encodeKittyRgb(rgb, width, height, place);
   }
 

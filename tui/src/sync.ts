@@ -1,8 +1,11 @@
 import { hostname } from 'node:os';
 import {
-  exportSessionsJson, importSessionsJson, isSavedSequence, isSessionRecord, loadLicense, loadPreferences, loadSessions,
-  mergeSavedSequences, saveLicense, savePreferences, type LicenseState, type StorageLike,
+  canSyncLicense, isSavedSequence, isSessionRecord, loadLicense, loadPreferences, loadSessions,
+  mergeSavedSequences, mergeSyncedSessions, prepareSyncPayload, saveLicense, savePreferences, saveSessions,
+  type LicenseState, type StorageLike,
 } from './core.ts';
+
+export { canSyncLicense };
 
 export interface SyncOptions {
   fetchImpl?: typeof fetch;
@@ -11,10 +14,6 @@ export interface SyncOptions {
 type Failure = { ok: false; error: string };
 const failure = (error: string): Failure => ({ ok: false, error });
 const locked = failure('Activate a license first.');
-
-export function canSyncLicense(license: LicenseState): license is LicenseState & { key: string; activationId: string } {
-  return license.unlocked && !!license.key?.trim() && !!license.activationId?.trim();
-}
 
 export function sessionCount(count: number, local = false): string {
   return `${count} ${local ? 'local ' : ''}${count === 1 ? 'session' : 'sessions'}`;
@@ -52,9 +51,10 @@ export async function syncNow(storage: StorageLike, opts: SyncOptions = {}) {
   if (!canSyncLicense(license)) return locked;
   const { key, activationId } = license;
   const localPrefs = loadPreferences(storage);
+  const prepared = prepareSyncPayload(loadSessions(storage), localPrefs.savedSequences ?? []);
   const result = await post('/api/sync', {
-    action: 'push', key, activationId, sessions: loadSessions(storage),
-    ...(localPrefs.savedSequences?.length ? { savedSequences: localPrefs.savedSequences } : {}),
+    action: 'push', key, activationId, sessions: prepared.sessions,
+    ...(prepared.savedSequences.length ? { savedSequences: prepared.savedSequences } : {}),
   }, opts);
   if (!result.ok) return result;
   const { sessions, savedSequences, revision, updatedAt } = result.data;
@@ -64,9 +64,11 @@ export async function syncNow(storage: StorageLike, opts: SyncOptions = {}) {
     return failure('License changed during sync.');
   }
   try {
-    // Merge against the latest disk state, including runs saved while awaiting the server.
-    const before = loadSessions(storage).length;
-    const total = importSessionsJson(storage, exportSessionsJson(sessions)).length;
+    // Merge against the latest disk state using freshness-aware conflict resolution.
+    const latestLocal = loadSessions(storage);
+    const before = latestLocal.length;
+    const merged = mergeSyncedSessions(latestLocal, sessions);
+    const total = saveSessions(storage, merged).length;
     if (Array.isArray(savedSequences) && savedSequences.every(isSavedSequence)) {
       const latestPrefs = loadPreferences(storage);
       savePreferences(storage, {

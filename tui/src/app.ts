@@ -11,7 +11,7 @@ import { drawPlate, PLATE_PARTICLES, PlateSim } from './braillePlate.ts';
 import { KITTY_PARTICLES, KittyPlateRenderer, type KittyPlateRect } from './kittyPlate.ts';
 import {
   appendSession, completeDrill, completeProbe, createRun, currentStage, finishEarly, loadLicense, loadPreferences, loadSessions,
-  resolveTheme, savePreferences, toRecord,
+  resolveTheme, savePreferences, toRecord, tooShortForMeasure,
   type ReadingArticle, type DrillSummary, type ProbeSummary, type Run, type RunPlan, type SessionRecord, type UserPreferences,
 } from './core.ts';
 import { isCtrl, parseKeys, type Key } from './input.ts';
@@ -312,6 +312,10 @@ export class App {
     this.show(new SyncScreen(this));
   }
 
+  syncIfEnabled(): void {
+    this.autoSync();
+  }
+
   private autoSync(): void {
     if (!this.prefs.syncEnabled || !loadPreferences(this.storage).syncEnabled || !canSyncLicense(loadLicense(this.storage))) return;
     if (this.syncBusy) this.syncPending = true;
@@ -385,7 +389,12 @@ export class App {
     const now = performance.now();
     switch (stage.kind) {
       case 'probe-before':
+        return this.show(new ProbeScreen(this, stage.kind));
       case 'probe-after':
+        if (tooShortForMeasure(run)) {
+          this.run = { ...run, index: run.stages.length - 1 };
+          return this.show(new FinishScreen(this, this.run));
+        }
         return this.show(new ProbeScreen(this, stage.kind));
       case 'drill':
         return this.show(createDrillScreen(this, stage.drillId, now));

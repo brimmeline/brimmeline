@@ -329,6 +329,8 @@ export interface SessionRecord {
   id: string;
   startedAtIso: string;
   completedAtIso: string;
+  /** Optional modification timestamp set when readiness or post-save fields are edited. */
+  updatedAtIso?: string;
   routineId: RoutineId | null;
   inputMethod: InputMethod;
   /** Where this session ran ('desktop' | 'mobile' | 'tui'). Optional for legacy v2 records. */
@@ -369,6 +371,8 @@ export interface SavedSequence {
   name: string;
   drills: StateShifterDrillId[];
   updatedAtIso: string;
+  /** Optional tombstone timestamp so deletions propagate across synced devices. */
+  deletedAtIso?: string;
 }
 
 export interface UserPreferences {

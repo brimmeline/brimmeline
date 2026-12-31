@@ -70,7 +70,7 @@ See [tui/README.md#rex](tui/README.md#rex) for configuration options (`key`, `bo
 
 ## Or run a release ZIP directly
 
-Download `brimmeline-cli-v0.7.2.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
+Download `brimmeline-cli-v0.7.3.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
 
 ```sh
 node brimmeline.mjs

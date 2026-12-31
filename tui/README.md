@@ -147,7 +147,7 @@ screen that isn't taking typed text or using T as a bound answer key.
 Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 `~/.config/brimmeline/preferences.json`):
 
-- **Layout presets (`1–4`):** QWERTY, Colemak, Dvorak, and Numpad grid, or remap Nº 03: ORIENTATION
+- **Layout presets (`1–4`):** QWERTY, Colemak, Dvorak, and Numpad grid, or remap Nº 03: ROTATION
   (9 keys), Left / Right (2 keys), and Choices (4 keys) individually (`G`, `L`, `C`), or reset (`R`).
 - **Vim navigation (`V`):** On by default. Use `h/j/k/l` for left/down/up/right where available.
   With Vim off, **K** kicks the plate and **H** toggles Zen keys without Shift.
@@ -168,7 +168,8 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 | 1-9 | Start a numbered exercise in Exercises |
 | 1–6 | Start a numbered routine in Routines |
 | A | Add the highlighted exercise to the custom sequence |
-| Backspace | Remove the last exercise from the sequence |
+| S | Name and save the custom sequence (appears in Routines) |
+| Backspace | Remove the last exercise from the sequence (or delete a saved sequence in Routines) |
 | R | Run the custom sequence |
 | ? | Show or hide the launcher keys |
 | B | Toggle before/after reaction time |
@@ -193,29 +194,29 @@ Press **?** then **C** from the launcher to open **Keyboard settings** (saved in
 | Shift+H | Hide or show the key bar |
 | Z / Q / Esc | Back to the launcher |
 
-### In every drill
+### In every exercise
 
 | Key | Action |
 | --- | --- |
 | Space | Continue when an instruction card appears between parts. The next part waits for you |
-| Tab | Next: save this drill (marked partial if unfinished) and continue |
-| Ctrl+F | I'm ready: save this drill and skip the rest of the routine (to the after reaction-time test, if on) |
-| Enter | Continue once the drill has finished |
+| Tab | Skip to next: save this exercise (marked partial if unfinished) and continue |
+| Ctrl+F | Finish warm-up early: save this exercise and skip the rest of the routine (to the after reaction-time test, if on) |
+| Enter | Continue once the exercise has finished |
 | Esc, Esc | Leave the run without saving |
 
-### The drills
+### The exercises
 
-| Drill | Keys |
+| Exercise | Keys |
 | --- | --- |
-| Nº 01: ARITHMETIC | Space starts or reveals; J K L choose. M switches to Estimate (F/J or 1/2). E toggles direct entry: digits, minus, Backspace, Enter. Ends with one untimed check |
-| Nº 02: ASSOCIATION | Space starts. Type a displayed choice or fill it with 1–3, then Enter. For the two untimed links, Enter reveals the answer, then J marks a hit and K a miss |
-| Nº 03: ORIENTATION | Space starts; Q W E / A S D / Z X C choose cells directly, or use arrows and Enter |
-| Nº 04: BREATH | Read the safety check first; Space to begin seated or resume, P to pause |
-| Nº 05: SYNTHESIS | Space starts, pauses the pacer, or marks keywords; ← → scroll when paused; R peeks, C changes the connective |
-| Nº 06: FLUENCY | Type or Space to start; Enter adds an entry, ← → edit, Ctrl+U clears. ↑ ↓ scroll the final ideas |
-| Nº 07: RHETORIC | Space plans, speaks, or marks beats; F changes structure, Y edits a private prompt, Enter moves to the objection; W toggles whisper mode |
-| Nº 08: VIGILANCE | Space starts; C switches cards/symbols and restarts the current count. At a probe, J K L ; choose, or type a signed number and press Enter. Keep a second count from level 4 |
-| Nº 09: DICTION | Space plays or pauses. ↑ ↓ change pace, ← restarts the sentence, A toggles auto-ramp and N cycles built-in passages. |
+| Nº 01: ARITHMETIC | Space starts or reveals; J K L choose. M switches to Estimate (F/J or 1/2). E toggles typing answers directly. Ends with one untimed problem |
+| Nº 02: ASSOCIATION | Space starts. Type one word that pairs before or after all three clues, then press Enter. Ctrl+R reveals if stuck (240 puzzles) |
+| Nº 03: ROTATION | 1–3 switches Easy (3×3), Medium (4×4), or Hard (5×5). Space starts and hides the shape; Q W E / A S D / Z X C or arrows + Space/Enter mark where it lands |
+| Nº 04: BREATH | 1 / 2 switches Energize or Settle; read the safety note, press Space to begin seated or resume, P to pause; optional Space tap on inhales |
+| Nº 05: SYNTHESIS | Space plays/pauses the pacer, ↑/↓ ±5 WPM, N switches passage (40 passages), O speeds up 5% per sentence. Summarize in one sentence (≤18 words) or press Enter on an empty line if spoken aloud; Ctrl+R peeks |
+| Nº 06: FLUENCY | Type or Space to start; Enter adds an entry, ← → edit, Ctrl+U erases left. Round 2 scores semantic distance (0–100) across 40k offline words; ↑ ↓ scroll Round 3 ideas |
+| Nº 07: RHETORIC | Space starts, opens five choices while keeping the main claim visible, and advances. 1–5 picks an answer, P peeks (160 arguments) |
+| Nº 08: VIGILANCE | 1–3 sets starting speed, C switches Symbols / Hi-Lo cards. Space starts counting, stops on the exact target, and advances review |
+| Nº 09: DICTION | Space plays or pauses while reading aloud. ↑ ↓ change pace, ← restarts the sentence, A toggles auto-ramp (+5 WPM / 45 words), N cycles ten built-in passages |
 
 ### Routines
 
@@ -230,11 +231,12 @@ On the Routines tab, press the matching number to start. The arrows show exercis
 
 ### Nº 09: DICTION
 
-Press **9** in Exercises to choose from six long passages. Follow the highlighted
-word and use the sentence below it for context. Adjust the pace by 5 WPM
-(100 to 280) with ↑ ↓, Vim k/j or Ctrl+P/N. Auto-ramp adds 5 WPM every 45 words.
-Use ←, Vim h or Ctrl+B to repeat the sentence. Enter finishes the exercise.
-The summary counts words read, including repeats, and excludes pauses from play time.
+Press **9** in Exercises to choose from ten long passages (600–800 words each).
+Read aloud as the moving highlight guides you through the full passage. Adjust the
+pace by 5 WPM (100 to 280) with ↑ ↓, Vim k/j or Ctrl+P/N. Auto-ramp adds 5 WPM
+every 45 words. Use ←, Vim h or Ctrl+B to restart the sentence. Ctrl+F finishes
+early, and Enter continues once the passage completes. The summary counts words
+highlighted, including repeats, and excludes pauses from active time.
 
 Use `brimmeline --read FILE` to open your own UTF-8 text or Markdown directly.
 The first heading supplies the title when available. Otherwise a file uses its
@@ -251,10 +253,13 @@ a controlling terminal at `/dev/tty` for the keyboard controls.
 
 ### Nº 06: FLUENCY scoring
 
-In Round 2, jump between unrelated words or multi-word phrases. A close-link cue
-compares consecutive entries. The **divergence score (0–100)** averages the semantic
-distance across all pairs of distinct recognized entries. Higher scores mean the
-entries are farther apart in meaning. You need at least three recognized entries.
+In Round 2, start with any word, then enter words or multi-word phrases as
+different in meaning as possible from all words entered so far. A live meter
+checks each new entry against **every earlier Round 2 word** (not just the one
+before it). The **semantic distance score (0–100)** averages the semantic distance
+comparing every word against every other distinct recognized Round 2 entry. Higher
+scores mean your whole list is farther apart in meaning. You need at least three
+recognized entries.
 
 Scoring runs offline using 40,000 bundled GloVe word vectors. A phrase counts as
 one entry, combining its recognized words. No text is sent to a scoring service.

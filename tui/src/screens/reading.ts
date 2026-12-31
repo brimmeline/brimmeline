@@ -21,6 +21,13 @@ export class PacedReadingDrill extends DrillScreen {
   private scroll = 0;
   private minScroll = 0;
   private maxScroll = 0;
+  private layoutCache: {
+    tokens: ReadingState['tokens'];
+    width: number;
+    placed: { line: number; col: number; max: number }[];
+    quoteLines: Set<number>;
+    totalLines: number;
+  } | null = null;
 
   constructor(app: App, now: number, article?: ReadingArticle) {
     super(app, now);
@@ -60,7 +67,7 @@ export class PacedReadingDrill extends DrillScreen {
     if (previous !== this.state.wpm) this.app.savePrefs({ defaultWpm: this.state.wpm });
   }
 
-  status() { return this.finished() ? 'Complete' : this.state.playing ? 'Playing' : 'Paused'; }
+  status() { return this.finished() ? 'Complete' : this.state.playing ? 'Playing' : this.activeMs === 0 ? 'Ready' : 'Paused'; }
 
   keyHints(): Hint[] {
     const hints: Hint[] = [['Space', this.state.playing ? 'pause' : 'play'], ['↑↓', 'pace'], ['←', 'restart sentence'], ['A', 'auto-ramp']];
@@ -129,31 +136,36 @@ export class PacedReadingDrill extends DrillScreen {
     const footerHeight = 3; // progress bar + stats + WPM/status
     const rows = Math.max(1, area.y + area.h - footerHeight - 1 - passageTop);
 
-    // Lay out the full passage in real paragraphs; quotes get a subtle left bar.
-    let line = 0;
-    let col = 0;
-    let prevPara = s.tokens[0]?.paragraphIndex ?? 0;
-    const quoteLines = new Set<number>();
-    const placed = s.tokens.map((token, i) => {
-      if (i > 0 && token.paragraphIndex !== prevPara) {
-        line += 2;
-        col = 0;
-        prevPara = token.paragraphIndex;
-      }
-      const indent = token.quote ? 2 : 0;
-      const limit = Math.max(8, w - indent);
-      const width = Math.min(limit, textWidth(token.text));
-      if (col > 0 && col + 1 + width > limit) {
-        line++;
-        col = 0;
-      } else if (col > 0) col++;
-      if (token.quote) quoteLines.add(line);
-      const at = { line, col: indent + col, max: limit };
-      col += width;
-      return at;
-    });
+    // Cache token layout by (tokens, width) so advancing the highlight does not re-wrap the full passage.
+    let layout = this.layoutCache;
+    if (!layout || layout.tokens !== s.tokens || layout.width !== w) {
+      let line = 0;
+      let col = 0;
+      let prevPara = s.tokens[0]?.paragraphIndex ?? 0;
+      const quoteLines = new Set<number>();
+      const placed = s.tokens.map((token, i) => {
+        if (i > 0 && token.paragraphIndex !== prevPara) {
+          line += 2;
+          col = 0;
+          prevPara = token.paragraphIndex;
+        }
+        const indent = token.quote ? 2 : 0;
+        const limit = Math.max(8, w - indent);
+        const width = Math.min(limit, textWidth(token.text));
+        if (col > 0 && col + 1 + width > limit) {
+          line++;
+          col = 0;
+        } else if (col > 0) col++;
+        if (token.quote) quoteLines.add(line);
+        const at = { line, col: indent + col, max: limit };
+        col += width;
+        return at;
+      });
+      layout = { tokens: s.tokens, width: w, placed, quoteLines, totalLines: line + 1 };
+      this.layoutCache = layout;
+    }
 
-    const totalLines = line + 1;
+    const { placed, quoteLines, totalLines } = layout;
     const last = Math.max(0, totalLines - rows);
     const activeLine = placed[Math.min(s.currentIndex, placed.length - 1)]?.line ?? 0;
     const follow = Math.max(0, Math.min(last, activeLine - Math.floor(rows / 2)));
@@ -190,7 +202,9 @@ export class PacedReadingDrill extends DrillScreen {
       const hintW = textWidth(scrollHint);
       if (textWidth(wordStats) + 2 + hintW <= w) c.text(x + w - hintW, footerY + 1, scrollHint, { fg: p.dim });
     }
-    const paceStats = `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · ${time} active`;
+    const paceStats = !s.playing && this.activeMs === 0
+      ? `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · Read aloud · Space`
+      : `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · ${time} active`;
     c.text(x, footerY + 2, truncate(paceStats, w), { fg: p.accent });
   }
 }

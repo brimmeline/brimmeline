@@ -257,9 +257,9 @@ export const countTarget = (values: readonly number[]) => values.map(countSigned
 
 export function countVerdict(state: RunningCountState): string {
   const { outcome, symbolsOff } = state;
-  if (outcome === 'missed') return `Missed crossing at step ${state.run!.crossingIndex + 1}`;
-  if (outcome === 'landed') return `Landed · ${countSigned(state.tape.at(-1)!.runningTotal)}`;
-  return outcome ? `${symbolsOff} symbol${symbolsOff === 1 ? '' : 's'} ${outcome}` : '';
+  if (outcome === 'missed') return `Passed target at step ${state.run!.crossingIndex + 1}`;
+  if (outcome === 'landed') return `Exact stop · ${countSigned(state.tape.at(-1)!.runningTotal)}`;
+  return outcome ? `${symbolsOff} step${symbolsOff === 1 ? '' : 's'} ${outcome}` : '';
 }
 
 export function summarizeRunningCount(state: RunningCountState) {
