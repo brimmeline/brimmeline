@@ -13,7 +13,7 @@ import { PLATE_DEPTH, PLATE_FACE_RADIUS, SAND_RADIUS, type PlateSim } from './br
 import type { Palette } from './theme.ts';
 
 export const KITTY_PLATE_ID = 42;
-export const KITTY_PARTICLES = 6_400;
+export const KITTY_PARTICLES = 12_000;
 
 const THETA = -34 * Math.PI / 180;
 const PHI = 52 * Math.PI / 180;
@@ -63,12 +63,19 @@ const SECTIONS = [
 const HALF_W = Math.max(...SECTIONS.map((s) => s.halfWidth));
 const TOP_Y = Math.min(...SECTIONS.map((s) => s.top));
 const BOT_Y = Math.max(...SECTIONS.map((s) => s.bottom));
+const PLATE_ASPECT = (2 * HALF_W) / (BOT_Y - TOP_Y);
 
 export interface KittyPlateRect {
   x: number;
   y: number;
   cols: number;
   rows: number;
+}
+
+export interface RenderPixelOptions {
+  /** Override exact output pixel size (used for 1:1 pixel-exact captures). */
+  pixelWidth?: number;
+  pixelHeight?: number;
 }
 
 interface PixelGeometry {
@@ -79,15 +86,39 @@ interface PixelGeometry {
   scale: number;
 }
 
-function computePixelGeometry(cols: number, rows: number, cellW = 10, cellH = 20): PixelGeometry {
-  // Keep pixel buffer crisp yet fast (<4 ms render + deflate per frame).
-  const rawW = Math.max(24, Math.round(cols * cellW));
-  const rawH = Math.max(24, Math.round(rows * cellH));
-  const cap = 560;
-  const shrink = Math.min(1, cap / Math.max(rawW, rawH));
-  const width = Math.max(24, Math.round(rawW * shrink));
-  const height = Math.max(24, Math.round(rawH * shrink));
-  const pad = Math.max(4, Math.round(Math.min(width, height) * 0.03));
+/**
+ * Tighten overly wide placements (e.g. full-width Zen screen) to the plate's
+ * actual bounding columns so high-DPI pixels aren't wasted on blank side margins.
+ */
+export function fitKittyRect(rect: KittyPlateRect): KittyPlateRect {
+  const maxCols = Math.ceil(rect.rows * 2.15 * PLATE_ASPECT);
+  if (rect.cols <= maxCols) return rect;
+  const cols = Math.max(4, maxCols);
+  const x = rect.x + Math.floor((rect.cols - cols) / 2);
+  return { x, y: rect.y, cols, rows: rect.rows };
+}
+
+function computePixelGeometry(
+  cols: number,
+  rows: number,
+  opts?: RenderPixelOptions,
+): PixelGeometry {
+  let width: number;
+  let height: number;
+  if (opts?.pixelWidth && opts?.pixelHeight) {
+    width = Math.max(24, Math.round(opts.pixelWidth));
+    height = Math.max(24, Math.round(opts.pixelHeight));
+  } else {
+    // 2× Retina cell density (~20×40 px/cell) so terminals render at native DPI
+    // or downscale cleanly instead of bilinearly upscaling a blurry low-res buffer.
+    const rawW = Math.max(24, Math.round(cols * 20));
+    const rawH = Math.max(24, Math.round(rows * 40));
+    const cap = 1200;
+    const shrink = Math.min(1, cap / Math.max(rawW, rawH));
+    width = Math.max(24, Math.round(rawW * shrink));
+    height = Math.max(24, Math.round(rawH * shrink));
+  }
+  const pad = Math.max(4, Math.round(Math.min(width, height) * 0.025));
   const scale = Math.max(
     1,
     Math.min((width - pad * 2) / (2 * HALF_W), (height - pad * 2) / (BOT_Y - TOP_Y)),
@@ -118,12 +149,12 @@ function projectGrain(g: PixelGeometry, u: number, v: number): [number, number, 
 
 function steelShade(radius: number, alignment: number): number {
   const axis = alignment * alignment;
-  const reflection = (0.38 * axis ** 3 + 0.34 * axis ** 26) * (0.84 + 0.16 * alignment);
+  const reflection = (0.40 * axis ** 3 + 0.36 * axis ** 28) * (0.84 + 0.16 * alignment);
   const falloff = Math.sqrt(Math.min(1, radius));
-  const groove = Math.max(0, 1 - Math.abs(radius - 0.952) / 0.032);
-  // Subtle concentric lathe turning bands.
-  const lathe = Math.sin(radius * 185) * 0.014 * falloff * (0.4 + 0.6 * axis);
-  return Math.max(0, Math.min(1, 0.30 + falloff * (0.15 * alignment + reflection) - 0.17 * groove + lathe));
+  const groove = Math.max(0, 1 - Math.abs(radius - 0.955) / 0.022);
+  // Crisp fine concentric lathe turning grooves.
+  const lathe = Math.sin(radius * 260) * 0.018 * falloff * (0.45 + 0.55 * axis);
+  return Math.max(0, Math.min(1, 0.28 + falloff * (0.16 * alignment + reflection) - 0.19 * groove + lathe));
 }
 
 function rgbOf(color: number): [number, number, number] {
@@ -195,25 +226,28 @@ export class KittyPlateRenderer {
   private lastSignature = '';
   private active = false;
 
-  private ensureSteel(cols: number, rows: number, palette: Palette): SteelCache {
-    const key = `${cols}x${rows}:${palette.name}`;
+  private ensureSteel(cols: number, rows: number, palette: Palette, opts?: RenderPixelOptions): SteelCache {
+    const key = opts?.pixelWidth && opts?.pixelHeight
+      ? `px:${opts.pixelWidth}x${opts.pixelHeight}:${palette.name}`
+      : `${cols}x${rows}:${palette.name}`;
     if (this.steel && this.steel.key === key) return this.steel;
 
-    const g = computePixelGeometry(cols, rows);
+    const g = computePixelGeometry(cols, rows, opts);
     const { width, height } = g;
     const base = new Uint8Array(width * height * 3);
     const night = palette.name === 'dark';
 
     const bg = rgbOf(palette.bg);
-    const steelLo = mixRgb(rgbOf(palette.steelLo), night ? bg : rgbOf(palette.rim), night ? 0.14 : 0.08);
-    const steelHi = mixRgb(rgbOf(palette.steelHi), night ? rgbOf(palette.rim) : bg, night ? 0.28 : 0.24);
+    const steelLo = mixRgb(rgbOf(palette.steelLo), night ? bg : rgbOf(palette.rim), night ? 0.18 : 0.06);
+    const steelHi = mixRgb(rgbOf(palette.steelHi), night ? rgbOf(palette.rim) : bg, night ? 0.26 : 0.28);
     const rimCol = rgbOf(palette.rim);
-    const edgeDark = mixRgb(steelLo, night ? [4, 3, 2] : [90, 84, 77], night ? 0.48 : 0.36);
-    const edgeHi = mixRgb(rimCol, steelHi, 0.42);
+    const edgeDark = mixRgb(steelLo, night ? [4, 3, 2] : [86, 80, 73], night ? 0.52 : 0.38);
+    const edgeHi = mixRgb(rimCol, steelHi, 0.48);
     const shadowCol: [number, number, number] = night ? [0, 0, 0] : [182, 177, 170];
-    const bevelHi = mixRgb(rimCol, rgbOf(palette.grain), night ? 0.42 : 0.22);
+    const bevelHi = mixRgb(rimCol, rgbOf(palette.grain), night ? 0.48 : 0.24);
 
-    const aaSpan = 1.6 / g.scale;
+    // Tight 1-pixel edge antialiasing so the machined metallic rim stays razor sharp.
+    const aaSpan = 0.95 / g.scale;
 
     for (let py = 0; py < height; py++) {
       for (let px = 0; px < width; px++) {
@@ -225,15 +259,15 @@ export class KittyPlateRenderer {
         const bDist = Math.hypot(bx, by);
 
         // Soft ambient drop shadow beneath the plate.
-        const [sx, sy] = cameraPoint(g, px + 0.5, py + 0.5, PIXEL_PLATE_DEPTH * 2.1);
-        const sDist = Math.hypot(sx - 0.03, sy + 0.02);
+        const [sx, sy] = cameraPoint(g, px + 0.5, py + 0.5, PIXEL_PLATE_DEPTH * 2.0);
+        const sDist = Math.hypot(sx - 0.025, sy + 0.018);
         let r = bg[0];
         let gr = bg[1];
         let b = bg[2];
 
-        if (sDist < 1.12 && fDist > PLATE_FACE_RADIUS - aaSpan) {
-          const shadowAlpha = Math.max(0, 1 - Math.max(0, sDist - 0.94) / 0.18);
-          const sa = shadowAlpha * shadowAlpha * (night ? 0.55 : 0.32);
+        if (sDist < 1.10 && fDist > PLATE_FACE_RADIUS - aaSpan) {
+          const shadowAlpha = Math.max(0, 1 - Math.max(0, sDist - 0.95) / 0.15);
+          const sa = shadowAlpha * shadowAlpha * (night ? 0.55 : 0.30);
           r += (shadowCol[0] - r) * sa;
           gr += (shadowCol[1] - gr) * sa;
           b += (shadowCol[2] - b) * sa;
@@ -243,7 +277,7 @@ export class KittyPlateRenderer {
         const edgeAlpha = Math.max(0, Math.min(1, (1.0 - bDist) / aaSpan));
         if (edgeAlpha > 0 && fDist > PLATE_FACE_RADIUS - aaSpan) {
           const align = (0.8 * bx + 0.6 * by) / (bDist || 1);
-          const sheen = Math.max(0, Math.min(1, 0.32 + 0.52 * align + 0.22 * (align * align * align)));
+          const sheen = Math.max(0, Math.min(1, 0.30 + 0.54 * align + 0.24 * (align * align * align)));
           const ec = mixRgb(edgeDark, edgeHi, sheen);
           r += (ec[0] - r) * edgeAlpha;
           gr += (ec[1] - gr) * edgeAlpha;
@@ -257,16 +291,16 @@ export class KittyPlateRenderer {
           const align = (0.8 * fx + 0.6 * fy) / (fDist || 1);
           const shade = steelShade(radius, align);
           let fc = mixRgb(steelLo, steelHi, shade);
-          // Crisp chamfered outer rim glint.
-          const rimBand = Math.max(0, 1 - Math.abs(radius - 0.988) / 0.022);
+          // Crisp machined chamfer glint on the outer bevel lip.
+          const rimBand = Math.max(0, 1 - Math.abs(radius - 0.991) / 0.013);
           if (rimBand > 0) {
-            const glint = Math.max(0, Math.min(1, 0.38 + 0.52 * align));
-            fc = mixRgb(fc, mixRgb(rimCol, bevelHi, glint), rimBand * 0.62);
+            const glint = Math.max(0, Math.min(1, 0.42 + 0.55 * align));
+            fc = mixRgb(fc, mixRgb(rimCol, bevelHi, glint), rimBand * 0.72);
           }
           // Tiny central spindle dimple.
-          if (radius < 0.026) {
-            const center = 1 - radius / 0.026;
-            fc = mixRgb(fc, edgeDark, center * center * 0.55);
+          if (radius < 0.022) {
+            const center = 1 - radius / 0.022;
+            fc = mixRgb(fc, edgeDark, center * center * 0.60);
           }
           r += (fc[0] - r) * faceAlpha;
           gr += (fc[1] - gr) * faceAlpha;
@@ -285,8 +319,14 @@ export class KittyPlateRenderer {
   }
 
   /** Render raw RGB24 pixels (exposed for unit tests and inspection). */
-  renderPixels(sim: PlateSim, cols: number, rows: number, palette: Palette): { rgb: Uint8Array; width: number; height: number } {
-    const { geometry: g, base } = this.ensureSteel(cols, rows, palette);
+  renderPixels(
+    sim: PlateSim,
+    cols: number,
+    rows: number,
+    palette: Palette,
+    opts?: RenderPixelOptions,
+  ): { rgb: Uint8Array; width: number; height: number } {
+    const { geometry: g, base } = this.ensureSteel(cols, rows, palette, opts);
     const { width, height } = g;
     const buf = this.frameBuf;
     buf.set(base);
@@ -294,12 +334,15 @@ export class KittyPlateRenderer {
     const night = palette.name === 'dark';
     const grainMain = rgbOf(palette.grain);
     const grainHi = night
-      ? [Math.min(255, grainMain[0] + 22), Math.min(255, grainMain[1] + 20), Math.min(255, grainMain[2] + 16)] as const
-      : [Math.max(0, grainMain[0] - 18), Math.max(0, grainMain[1] - 16), Math.max(0, grainMain[2] - 14)] as const;
+      ? [Math.min(255, grainMain[0] + 24), Math.min(255, grainMain[1] + 22), Math.min(255, grainMain[2] + 18)] as const
+      : [Math.max(0, grainMain[0] - 24), Math.max(0, grainMain[1] - 22), Math.max(0, grainMain[2] - 20)] as const;
     const grainLo = night
-      ? [grainMain[0] * 0.68, grainMain[1] * 0.66, grainMain[2] * 0.62] as const
-      : [grainMain[0] + 55, grainMain[1] + 50, grainMain[2] + 45] as const;
+      ? [grainMain[0] * 0.62, grainMain[1] * 0.60, grainMain[2] * 0.56] as const
+      : [grainMain[0] + 44, grainMain[1] + 40, grainMain[2] + 36] as const;
 
+    // Crisp opaque discrete grains (matching web canvas2dSand.ts):
+    // 1×1 and 2×2 physical pixels at Retina DPI, 1×1 at compact sizes — zero 2×2 bilinear smear.
+    const hiDpi = g.scale >= 280;
     const pos = sim.pos;
     for (let i = 0; i < sim.count; i++) {
       const u = pos[2 * i] * SAND_RADIUS;
@@ -309,39 +352,51 @@ export class KittyPlateRenderer {
       const y0 = Math.floor(py);
       if (x0 < 0 || y0 < 0 || x0 >= width - 1 || y0 >= height - 1) continue;
 
-      const fx = px - x0;
-      const fy = py - y0;
       const tone = hashGrain(i);
-      // Slight directional lighting across the plate face.
-      const lit = Math.max(0, Math.min(1, 0.55 + 0.35 * (0.8 * u + 0.6 * v) + (tone - 0.5) * 0.35));
-      const gc = lit > 0.6 ? mixRgb(grainMain, grainHi, (lit - 0.6) / 0.4) : mixRgb(grainLo, grainMain, lit / 0.6);
-      const baseAlpha = (night ? 0.86 : 0.82) * Math.min(1.15, 0.82 + (persp - 0.85) * 0.65);
-
-      const w00 = (1 - fx) * (1 - fy) * baseAlpha;
-      const w10 = fx * (1 - fy) * baseAlpha;
-      const w01 = (1 - fx) * fy * baseAlpha;
-      const w11 = fx * fy * baseAlpha;
+      // Raking directional light across the tilted plate face + natural mineral tone variation.
+      const lit = Math.max(0, Math.min(1, 0.56 + 0.36 * (0.8 * u + 0.6 * v) + (tone - 0.5) * 0.42));
+      const gc = lit > 0.58 ? mixRgb(grainMain, grainHi, (lit - 0.58) / 0.42) : mixRgb(grainLo, grainMain, lit / 0.58);
+      const r = gc[0] | 0;
+      const gr = gc[1] | 0;
+      const b = gc[2] | 0;
 
       const o00 = (y0 * width + x0) * 3;
-      const o10 = o00 + 3;
-      const o01 = o00 + width * 3;
-      const o11 = o01 + 3;
+      buf[o00] = r;
+      buf[o00 + 1] = gr;
+      buf[o00 + 2] = b;
 
-      buf[o00] += (gc[0] - buf[o00]) * w00;
-      buf[o00 + 1] += (gc[1] - buf[o00 + 1]) * w00;
-      buf[o00 + 2] += (gc[2] - buf[o00 + 2]) * w00;
+      // At Retina scale, foreground/larger mineral grains occupy a crisp 2×2 pixel crystal
+      // with subtle top-left highlight & bottom-right facet shading.
+      const large = hiDpi && (tone < (persp - 0.88) * 2.4);
+      if (large) {
+        const hi = night ? 14 : -8;
+        const lo = night ? -18 : 16;
+        const rHi = Math.max(0, Math.min(255, r + hi));
+        const gHi = Math.max(0, Math.min(255, gr + hi));
+        const bHi = Math.max(0, Math.min(255, b + hi));
+        const rLo = Math.max(0, Math.min(255, r + lo));
+        const gLo = Math.max(0, Math.min(255, gr + lo));
+        const bLo = Math.max(0, Math.min(255, b + lo));
 
-      buf[o10] += (gc[0] - buf[o10]) * w10;
-      buf[o10 + 1] += (gc[1] - buf[o10 + 1]) * w10;
-      buf[o10 + 2] += (gc[2] - buf[o10 + 2]) * w10;
+        buf[o00] = rHi;
+        buf[o00 + 1] = gHi;
+        buf[o00 + 2] = bHi;
 
-      buf[o01] += (gc[0] - buf[o01]) * w01;
-      buf[o01 + 1] += (gc[1] - buf[o01 + 1]) * w01;
-      buf[o01 + 2] += (gc[2] - buf[o01 + 2]) * w01;
+        const o10 = o00 + 3;
+        buf[o10] = r;
+        buf[o10 + 1] = gr;
+        buf[o10 + 2] = b;
 
-      buf[o11] += (gc[0] - buf[o11]) * w11;
-      buf[o11 + 1] += (gc[1] - buf[o11 + 1]) * w11;
-      buf[o11 + 2] += (gc[2] - buf[o11 + 2]) * w11;
+        const o01 = o00 + width * 3;
+        buf[o01] = r;
+        buf[o01 + 1] = gr;
+        buf[o01 + 2] = b;
+
+        const o11 = o01 + 3;
+        buf[o11] = rLo;
+        buf[o11 + 1] = gLo;
+        buf[o11 + 2] = bLo;
+      }
     }
 
     return { rgb: buf, width, height };
@@ -352,13 +407,14 @@ export class KittyPlateRenderer {
    * nothing changed since the previous frame (0 bytes/s while settled).
    */
   frame(sim: PlateSim, rect: KittyPlateRect, palette: Palette, force = false): string {
+    const place = fitKittyRect(rect);
     const modeTag = sim.mode.kind === 'scatter' ? 'scatter' : `${sim.mode.n},${sim.mode.m}`;
-    const sig = `${rect.x},${rect.y},${rect.cols}x${rect.rows}:${palette.name}:${modeTag}:${sim.steps}:${sim.settled ? 1 : 0}`;
+    const sig = `${place.x},${place.y},${place.cols}x${place.rows}:${palette.name}:${modeTag}:${sim.steps}:${sim.settled ? 1 : 0}`;
     if (!force && this.active && sig === this.lastSignature) return '';
     this.lastSignature = sig;
     this.active = true;
-    const { rgb, width, height } = this.renderPixels(sim, rect.cols, rect.rows, palette);
-    return encodeKittyRgb(rgb, width, height, rect);
+    const { rgb, width, height } = this.renderPixels(sim, place.cols, place.rows, palette);
+    return encodeKittyRgb(rgb, width, height, place);
   }
 
   /** Clear the active Kitty placement when leaving a screen with a plate or on quit. */

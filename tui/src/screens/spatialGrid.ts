@@ -96,103 +96,113 @@ export class SpatialGridDrill extends DrillScreen {
     }
   }
 
-  /** Classic spacious 3×3 cell boxes (9×3 each, matching the web drafting tiles). */
-  private drawSpaced3x3(c: Canvas, area: Rect, top: number): void {
-    const s = this.state;
-    const p = this.app.palette;
-    const keys = this.kb.spatialGrid;
-    const boardW = 29;
-    const left = area.x + Math.floor((area.w - boardW) / 2);
-    const showPivot = s.stage !== 'feedback';
-    const isFlipH = s.transform === 'flipH';
-    const isFlipV = s.transform === 'flipV';
-    const isRotate = !isFlipH && !isFlipV;
-
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 3; col++) {
-        const cell = row * 3 + col;
-        const cx = left + col * 10;
-        const cy = top + row * 3;
-        const mark = tumbleCellMark(s, cell);
-        const focused = s.stage === 'stamp' && this.focus === cell;
-        const filled = mark === 'source' || mark === 'stamp' || mark === 'correct';
-        const isCenter = showPivot && isRotate && row === 1 && col === 1;
-        const bg = filled ? p.accent : mark === 'extra' ? p.danger : p.surface2;
-        const fg = filled || mark === 'extra' ? p.onAccent
-          : mark === 'missed' ? p.accent : isCenter ? p.ink : p.muted;
-        const borderFg = focused ? p.ink : filled ? p.accent : mark === 'extra' ? p.danger : mark === 'missed' ? p.accent : p.line;
-        const glyph = mark === 'extra' ? '×' : mark === 'missed' ? '□' : filled ? '■' : isCenter ? '+' : ' ';
-        const text = s.stage !== 'feedback' ? `${keys[cell]}  ${glyph} ` : `  ${glyph}  `;
-        c.fill(cx, cy, 9, 3, ' ', { bg });
-        c.box(cx, cy, 9, 3, { fg: borderFg, bg }, focused);
-        c.text(cx + 2, cy + 1, text, { fg, bg, attr: BOLD });
-      }
-    }
-
-    if (showPivot && isFlipH) {
-      c.set(left + 14, top, '▼', { fg: p.ink, attr: BOLD });
-      c.set(left + 14, top + 8, '▲', { fg: p.ink, attr: BOLD });
-    } else if (showPivot && isFlipV) {
-      c.set(left - 2, top + 4, '▸', { fg: p.ink, attr: BOLD });
-      c.set(left + boardW + 1, top + 4, '◂', { fg: p.ink, attr: BOLD });
-    }
-  }
-
-  /** Crisp 2D drafting grid with explicit horizontal & vertical dividers for 4×4 and 5×5 (and tight 3×3). */
-  private drawBoxedGrid(c: Canvas, area: Rect, top: number): void {
+  /**
+   * Unified square drafting grid matching the web app's Rotation board:
+   * crisp 1-cell hairline borders on canvas background, solid interior cell fills,
+   * subtle top-left keycap labels on 3×3, heavy cursor frame during stamping, and
+   * an unambiguous center pivot (+) or flip axis arrows.
+   */
+  private drawBoard(c: Canvas, area: Rect, top: number, cellW: number, cellH: number): void {
     const s = this.state;
     const p = this.app.palette;
     const n = s.gridSize;
     const keys = this.kb.spatialGrid;
-    const cellW = 5;
-    const boardW = (cellW + 1) * n + 1;
+    const boardW = n * (cellW + 1) + 1;
+    const boardH = n * (cellH + 1) + 1;
     const left = area.x + Math.floor((area.w - boardW) / 2);
-    const midX = left + Math.floor(boardW / 2);
-    const midY = top + n;
     const showPivot = s.stage !== 'feedback';
     const isFlipH = s.transform === 'flipH';
     const isFlipV = s.transform === 'flipV';
     const isRotate = !isFlipH && !isFlipV;
 
+    // 1. Uniform outer & inner hairline grid on p.bg (never tinted by adjacent cells).
     const seg = '─'.repeat(cellW);
-    c.text(left, top, '┌' + Array(n).fill(seg).join('┬') + '┐', { fg: p.line });
+    c.text(left, top, '┌' + Array(n).fill(seg).join('┬') + '┐', { fg: p.line, bg: p.bg });
     for (let row = 0; row < n; row++) {
-      const y = top + row * 2 + 1;
-      c.text(left, y, '│', { fg: p.line });
-      for (let col = 0; col < n; col++) {
-        const cell = row * n + col;
-        const mark = tumbleCellMark(s, cell);
-        const focused = s.stage === 'stamp' && this.focus === cell;
-        const filled = mark === 'source' || mark === 'stamp' || mark === 'correct';
-        const isCenterCell = showPivot && isRotate && n % 2 === 1 && row === Math.floor(n / 2) && col === Math.floor(n / 2);
-        const bg = focused ? p.ink : filled ? p.accent : mark === 'extra' ? p.danger : p.surface2;
-        const fg = focused ? p.bg : filled || mark === 'extra' ? p.onAccent
-          : mark === 'missed' ? p.accent : isCenterCell ? p.ink : p.muted;
-        const symbol = mark === 'extra' ? '×' : mark === 'missed' ? '□' : filled ? '■' : isCenterCell ? '+' : ' ';
-        const inner = n === 3 && s.stage !== 'feedback'
-          ? (focused ? `[${keys[cell]}${symbol}]` : ` ${keys[cell]} ${symbol} `)
-          : (focused ? `[ ${symbol === ' ' ? '·' : symbol} ]` : `  ${symbol}  `);
-        const x = left + col * (cellW + 1) + 1;
-        c.text(x, y, inner, { fg, bg, attr: BOLD });
-        c.text(x + cellW, y, '│', { fg: p.line });
+      const rowTop = top + row * (cellH + 1) + 1;
+      for (let dy = 0; dy < cellH; dy++) {
+        const y = rowTop + dy;
+        for (let col = 0; col <= n; col++) {
+          c.set(left + col * (cellW + 1), y, '│', { fg: p.line, bg: p.bg });
+        }
       }
       if (row < n - 1) {
-        c.text(left, y + 1, '├' + Array(n).fill(seg).join('┼') + '┤', { fg: p.line });
+        c.text(left, rowTop + cellH, '├' + Array(n).fill(seg).join('┼') + '┤', { fg: p.line, bg: p.bg });
       }
     }
-    c.text(left, top + n * 2, '└' + Array(n).fill(seg).join('┴') + '┘', { fg: p.line });
+    c.text(left, top + boardH - 1, '└' + Array(n).fill(seg).join('┴') + '┘', { fg: p.line, bg: p.bg });
 
-    if (showPivot && (isFlipH || isRotate)) {
-      c.set(midX, top, isFlipH ? '▼' : '+', { fg: p.ink, attr: BOLD });
-      c.set(midX, top + n * 2, isFlipH ? '▲' : '+', { fg: p.ink, attr: BOLD });
+    // 2. Interior square fills & subtle labels.
+    let focusRect: { x: number; y: number } | null = null;
+    for (let row = 0; row < n; row++) {
+      const rowTop = top + row * (cellH + 1) + 1;
+      for (let col = 0; col < n; col++) {
+        const cell = row * n + col;
+        const cx = left + col * (cellW + 1) + 1;
+        const mark = tumbleCellMark(s, cell);
+        const focused = s.stage === 'stamp' && this.focus === cell;
+        if (focused) focusRect = { x: cx - 1, y: rowTop - 1 };
+        const filled = mark === 'source' || mark === 'stamp' || mark === 'correct';
+        const isCenterCell = showPivot && isRotate && n % 2 === 1 && row === Math.floor(n / 2) && col === Math.floor(n / 2);
+
+        const bg = filled ? p.accent : mark === 'extra' ? p.danger : p.surface;
+        const fg = filled || mark === 'extra' ? p.onAccent
+          : mark === 'missed' ? p.accent : isCenterCell ? p.ink : p.muted;
+
+        c.fill(cx, rowTop, cellW, cellH, ' ', { bg });
+
+        // Top-left key label on 3×3 (just like the web app), or centered on 1-row tight grids.
+        if (n === 3 && s.stage !== 'feedback') {
+          if (cellH >= 2) {
+            c.text(cx + 1, rowTop, keys[cell], { fg, bg, attr: filled ? BOLD : 0 });
+          } else {
+            c.text(cx + 1, rowTop, keys[cell], { fg, bg, attr: BOLD });
+          }
+        }
+
+        // Centered status mark (extra ×, missed □, or rotate pivot + on odd grids).
+        const midRow = rowTop + Math.floor(cellH / 2);
+        const midCol = cx + Math.floor(cellW / 2);
+        if (mark === 'extra') {
+          c.set(midCol, midRow, '×', { fg, bg, attr: BOLD });
+        } else if (mark === 'missed') {
+          c.set(midCol, midRow, '□', { fg, bg, attr: BOLD });
+        } else if (isCenterCell) {
+          c.set(midCol, midRow, '+', { fg: filled ? p.onAccent : p.ink, bg, attr: BOLD });
+        }
+      }
     }
-    if (showPivot && (isFlipV || isRotate)) {
-      c.set(left, midY, isFlipV ? '▸' : '+', { fg: p.ink, attr: BOLD });
-      c.set(left + boardW - 1, midY, isFlipV ? '◂' : '+', { fg: p.ink, attr: BOLD });
+
+    // 3. Heavy highlight frame around the active cursor cell during stamping.
+    if (focusRect) {
+      const fx = focusRect.x;
+      const fy = focusRect.y;
+      const fw = cellW + 2;
+      const fh = cellH + 2;
+      c.box(fx, fy, fw, fh, { fg: p.ink, bg: p.bg }, true);
     }
+
+    // 4. Center pivot (even grids) or flip axis indicators outside the frame.
+    const midX = left + Math.floor(boardW / 2);
+    const midY = top + Math.floor(boardH / 2);
     if (showPivot && isRotate && n % 2 === 0) {
-      c.set(midX, midY, '+', { fg: p.ink, attr: BOLD });
+      c.set(midX, midY, '+', { fg: p.ink, bg: p.bg, attr: BOLD });
+    } else if (showPivot && isFlipH) {
+      if (top - 1 >= area.y) c.set(midX, top - 1, '▼', { fg: p.ink, bg: p.bg, attr: BOLD });
+      if (top + boardH < area.y + area.h) c.set(midX, top + boardH, '▲', { fg: p.ink, bg: p.bg, attr: BOLD });
+    } else if (showPivot && isFlipV) {
+      if (left - 2 >= area.x) c.set(left - 2, midY, '▸', { fg: p.ink, bg: p.bg, attr: BOLD });
+      if (left + boardW + 1 < area.x + area.w) c.set(left + boardW + 1, midY, '◂', { fg: p.ink, bg: p.bg, attr: BOLD });
     }
+  }
+
+  private boardCellSize(area: Rect, n: number, feedback: boolean): [number, number] {
+    const reserved = 2 + (feedback ? 3 : 2); // 2 header + blank/flip margin + footer
+    const availH = area.h - reserved;
+    const availW = area.w - 4;
+    if (n * 4 + 1 <= availH && n * 8 + 1 <= availW) return [7, 3];
+    if (n * 3 + 1 <= availH && n * 6 + 1 <= availW) return [5, 2];
+    return [5, 1];
   }
 
   body(c: Canvas, area: Rect): void {
@@ -229,19 +239,19 @@ export class SpatialGridDrill extends DrillScreen {
       : s.stage === 'stamp' ? `Stamp the result · ${s.entered.length}/${s.targetShape.length}`
       : s.blindChain ? `Clean · Blind chain ${s.blindChain}` : 'Miss · Re-indexing';
 
-    const useSpaced3 = s.gridSize === 3 && area.h >= 14;
-    const gridH = useSpaced3 ? 9 : s.gridSize * 2 + 1;
+    const [cellW, cellH] = this.boardCellSize(area, s.gridSize, feedback);
+    const gridH = s.gridSize * (cellH + 1) + 1;
+    const extraPad = area.h >= gridH + 6 ? 1 : 0;
     const footerLines = feedback && area.h >= gridH + 4 ? 2 : 1;
-    const totalH = 2 + gridH + footerLines;
+    const totalH = 2 + extraPad + gridH + extraPad + footerLines;
     const y = area.y + Math.max(0, Math.floor((area.h - totalH) / 2));
 
     c.center(x, w, y, TUMBLE_COMMANDS[s.transform] + blind, { fg: p.accent, attr: BOLD });
     c.center(x, w, y + 1, cue, { fg: feedback ? s.blindChain ? p.good : p.danger : p.body });
-    const gridTop = y + 2;
-    if (useSpaced3) this.drawSpaced3x3(c, area, gridTop);
-    else this.drawBoxedGrid(c, area, gridTop);
+    const gridTop = y + 2 + extraPad;
+    this.drawBoard(c, area, gridTop, cellW, cellH);
 
-    const footY = gridTop + gridH;
+    const footY = gridTop + gridH + extraPad;
     if (feedback && footY + 1 < area.y + area.h) {
       c.center(x, w, footY, '■ hit   □ missed   × extra', { fg: p.body });
       c.center(x, w, footY + 1, `${TUMBLE_DIFFICULTIES[s.difficulty].label} · Clean ${s.cleanTurns}/${s.records.length} · Peak blind chain ${s.peakBlindChain}`, { fg: p.muted });

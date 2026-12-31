@@ -361,13 +361,13 @@ test('Nº 03: ROTATION supports 3×3/4×4/5×5 via 1-3 and Vim h/l, renders fram
   press(app, ' ', start);
   const grid4 = render(app, start, 80, 26);
   assert.match(grid4, /├─────┼─────┼─────┼─────┤/);
-  // Restart on 3×3 and verify classic spaced boxes + shutter drop
+  // Restart on 3×3 and verify unified framed square board + shutter drop
   app.startRun(['spatial-grid']);
   press(app, '1', start);
   press(app, ' ', start);
   const grid3 = render(app, start, 80, 26);
   assert.match(grid3, /(Rotate around grid center|Flip across (vertical|horizontal) axis).*Space to drop shutter/);
-  assert.match(grid3, /┌───────┐ ┌───────┐ ┌───────┐/);
+  assert.match(grid3, /┌───────┬───────┬───────┐/);
   press(app, ' ', start + 500);
   assert.match(render(app, start + 500), /Stamp/);
   const end = start + SPATIAL_TOTAL_MS + 100;
