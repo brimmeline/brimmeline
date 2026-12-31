@@ -2,10 +2,10 @@ import { BOLD, wrap, type Canvas } from '../ansi.ts';
 import {
   COUNT_PACES, RUNNING_COUNT_MS,
   continueRunningCount, countReviewTape, countSigned, countTarget, countVerdict, createRunningCountState,
-  isCountFlipBlank, launchRunningCountStream, nextCountUpdate, setCountPace, setCountSkin, startRunningCount, stopRunningCount,
+  isCountFlipBlank, launchRunningCountStream, nextCountUpdate, resolveKeybindings, setCountPace, setCountSkin, startRunningCount, stopRunningCount,
   summarizeRunningCount, tickRunningCount,
 } from '../core.ts';
-import { bindingIndex, isChar, type Key } from '../input.ts';
+import { bindingIndex, isChar, navigationKey, type Key } from '../input.ts';
 import { bigText, bigTextWidth, clock, type Hint, type Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
 
@@ -62,10 +62,19 @@ export class RunningCountDrill extends DrillScreen {
   handle(k: Key, now: number): boolean {
     const s = this.state;
     if (this.finished()) return false;
-    const paceIdx = (s.phase === 'idle' || s.phase === 'brief') ? bindingIndex(k, ['1', '2', '3']) : -1;
-    if (paceIdx >= 0) {
-      this.state = setCountPace(s, PACES[paceIdx].id);
-      return true;
+    if (s.phase === 'idle' || s.phase === 'brief') {
+      const paceIdx = bindingIndex(k, ['1', '2', '3']);
+      if (paceIdx >= 0) {
+        this.state = setCountPace(s, PACES[paceIdx].id);
+        return true;
+      }
+      const nav = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav);
+      if (nav.name === 'left' || nav.name === 'right') {
+        const cur = PACES.findIndex((p) => p.id === s.pace);
+        const next = (cur + (nav.name === 'right' ? 1 : PACES.length - 1)) % PACES.length;
+        this.state = setCountPace(s, PACES[next].id);
+        return true;
+      }
     }
     if (!isChar(k, ' ', 'c')) return false;
     if (this.repeats.isRepeat(k, now)) return true;

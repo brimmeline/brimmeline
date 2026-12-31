@@ -79,8 +79,8 @@ export class LauncherScreen implements Screen {
     const next = [entry, ...existing.filter((s) => s.id !== entry.id)].slice(0, MAX_SAVED_SEQUENCES);
     this.app.savePrefs({ savedSequences: next });
     this.flash(this.app.prefs.syncEnabled
-      ? `Saved "${trimmed}" · preserved & synced`
-      : `Saved "${trimmed}" · preserved locally`, now);
+      ? `Saved "${trimmed}" · in Routines tab (→) & synced`
+      : `Saved "${trimmed}" · in Routines tab (→)`, now);
   }
 
   key(k: Key, now: number): void {
@@ -332,9 +332,10 @@ export class LauncherScreen implements Screen {
           const curX = x + 2 + prompt.length + Math.min(this.naming.cursor, leftW - 5 - prompt.length);
           c.set(curX, y, this.naming.chars[this.naming.cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
         } else {
+          const savedNote = saved.length > 0 ? ` · ${saved.length} saved in Routines` : '';
           const sequenceText = this.sequence.length
             ? `R run · S save · ${exerciseSequence(this.sequence, Math.max(8, leftW - 20))}`
-            : 'A add exercises · R run · S save';
+            : `A add exercises · R run · S save${savedNote}`;
           c.text(x + 2, y, truncate(this.notice?.text ?? sequenceText, leftW - 2), { fg: this.notice ? p.accent : p.muted });
         }
       }

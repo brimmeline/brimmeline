@@ -274,7 +274,7 @@ export class App {
     } catch {
       this.syncStatus = 'Could not complete request. Try again.';
     } finally {
-      if (action !== 'sync') this.prefs = loadPreferences(this.storage);
+      this.prefs = loadPreferences(this.storage);
       this.syncBusy = false;
       this.requestFrame();
       if (this.syncPending) {

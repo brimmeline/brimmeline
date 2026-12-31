@@ -7,7 +7,7 @@ import {
   summarizeVelocityRush, tickVelocityRush, velocityItemTargetMs, VELOCITY_GRACE_MS, VELOCITY_RUSH_MS, VELOCITY_WINDOW_MS,
   type DrillSummary, type VelocityItem,
 } from '../core.ts';
-import { bindingIndex, isChar, type Key } from '../input.ts';
+import { bindingIndex, isChar, navigationKey, type Key } from '../input.ts';
 import { clock, type Hint, keycap, type Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
 
@@ -117,6 +117,14 @@ export class VelocityRushDrill extends DrillScreen {
       const index = bindingIndex(k, this.answerKeys);
       if (index >= 0) {
         this.submit(s.item, { choice: index }, now);
+        return true;
+      }
+    }
+    if (s.phase === 'idle') {
+      const nav = navigationKey(k, this.kb.vimNav);
+      if (nav.name === 'left' || nav.name === 'right') {
+        this.state = setVelocityPack(s, s.pack === 'arithmetic' ? 'estimate' : 'arithmetic', now);
+        this.resetInput();
         return true;
       }
     }

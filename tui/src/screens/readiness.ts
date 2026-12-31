@@ -1,7 +1,7 @@
 import { BOLD, type Canvas } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
-import { describeRunPlan } from '../core.ts';
-import { isChar, type Key } from '../input.ts';
+import { describeRunPlan, resolveKeybindings } from '../core.ts';
+import { isChar, navigationKey, type Key } from '../input.ts';
 import { footer, header, keycap } from '../ui.ts';
 
 export const READINESS_LABELS = ['Foggy', 'Slow', 'Steady', 'Clear', 'Sharp'] as const;
@@ -22,6 +22,7 @@ export function readinessScale(c: Canvas, app: App, y: number, selected: number 
 /** Asked once at the start of a measured run (readinessBefore). */
 export class ReadinessScreen implements Screen {
   private readonly app: App;
+  private selected: number | null = null;
 
   constructor(app: App) {
     this.app = app;
@@ -32,8 +33,17 @@ export class ReadinessScreen implements Screen {
   }
 
   key(k: Key): void {
+    k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav);
     if (k.name === 'escape') return this.app.abandonRun();
-    if (k.name === 'enter') return this.app.setReadinessBefore(null);
+    if (k.name === 'left') {
+      this.selected = this.selected === null ? 3 : Math.max(1, this.selected - 1);
+      return;
+    }
+    if (k.name === 'right') {
+      this.selected = this.selected === null ? 3 : Math.min(5, this.selected + 1);
+      return;
+    }
+    if (k.name === 'enter' || isChar(k, ' ')) return this.app.setReadinessBefore(this.selected);
     if (isChar(k, '1', '2', '3', '4', '5')) this.app.setReadinessBefore(Number(k.ch));
   }
 
@@ -41,10 +51,10 @@ export class ReadinessScreen implements Screen {
     const p = this.app.palette;
     const run = this.app.run;
     header(c, p, run ? describeRunPlan(run.routineId, run.plannedDrills) : 'Session', 'before you start');
-    const top = footer(c, p, [['1-5', 'rate'], ['Enter', 'skip'], ['Esc', 'leave']]);
+    const top = footer(c, p, [['1-5 / ←→', 'rate'], ['Enter', this.selected ? 'confirm' : 'skip'], ['Esc', 'leave']]);
     const mid = Math.floor(top / 2);
     c.center(0, c.width, mid - 3, 'How ready do you feel right now?', { fg: p.ink, attr: BOLD });
     c.center(0, c.width, mid - 2, 'Saved so you can compare how you feel afterward.', { fg: p.muted });
-    readinessScale(c, this.app, mid, null);
+    readinessScale(c, this.app, mid, this.selected);
   }
 }

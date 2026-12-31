@@ -3,10 +3,10 @@ import type { App } from '../app.ts';
 import {
   adjustReadRetellWpm, clampSynthesisWords, countSynthesisWords, createReadRetellState, matchedSynthesisAnchors,
   nextReadRetellPassage, peekReadRetell, pressReadRetell, READ_RETELL_GUIDE_MS, readRetellEffectiveWpm, readRetellWordMs,
-  startReadRetellPhase, submitSynthesisDistillation, summarizeReadRetell, SYNTHESIS_MAX_WORDS, tickReadRetell,
+  resolveKeybindings, startReadRetellPhase, submitSynthesisDistillation, summarizeReadRetell, SYNTHESIS_MAX_WORDS, tickReadRetell,
   toggleReadRetellOverspeed, type DrillSummary, type ReadRetellState,
 } from '../core.ts';
-import { isChar, isCtrl, type Key } from '../input.ts';
+import { isChar, isCtrl, navigationKey, type Key } from '../input.ts';
 import { line, lineEdit } from '../lineEdit.ts';
 import type { Palette } from '../theme.ts';
 import { clock, type Hint, progress, type Rect } from '../ui.ts';
@@ -154,10 +154,6 @@ export class ReadRetellDrill extends DrillScreen {
   handle(k: Key, now: number): boolean {
     const s = this.state;
     const pacing = s.phase === 'intro' || s.phase === 'read';
-    if (pacing && (k.name === 'up' || k.name === 'down')) {
-      this.set(adjustReadRetellWpm(s, k.name === 'up' ? 1 : -1), now);
-      return true;
-    }
     if (s.phase === 'distill') {
       if (isCtrl(k, 'r')) {
         this.set(peekReadRetell(s), now);
@@ -171,7 +167,13 @@ export class ReadRetellDrill extends DrillScreen {
       return lineEdit(this.sentence, k, (next) => clampSynthesisWords(next) === next);
     }
 
-    const step = { left: -1, right: 1, pageup: -5, pagedown: 5 }[k.name as string];
+    const nav = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav, true);
+    if (pacing && (nav.name === 'up' || nav.name === 'down')) {
+      this.set(adjustReadRetellWpm(s, nav.name === 'up' ? 1 : -1), now);
+      return true;
+    }
+
+    const step = { left: -1, right: 1, pageup: -5, pagedown: 5 }[nav.name as string];
     if (step !== undefined) {
       if (!(s.phase === 'read' && !s.playing)) return false;
       this.scroll = Math.max(this.minScroll, Math.min(this.maxScroll, this.scroll + step));

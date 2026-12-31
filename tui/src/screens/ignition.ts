@@ -2,9 +2,9 @@ import { BOLD, type Canvas, wrap } from '../ansi.ts';
 import type { App } from '../app.ts';
 import {
   acknowledgeIgnition, createIgnitionState, ignitionMeanDriftMs, ignitionPrepCount, ignitionTotalMs,
-  setIgnitionMode, summarizeIgnition, tapIgnition, tickIgnition, toggleIgnition, viewIgnition, type DrillSummary,
+  resolveKeybindings, setIgnitionMode, summarizeIgnition, tapIgnition, tickIgnition, toggleIgnition, viewIgnition, type DrillSummary,
 } from '../core.ts';
-import { isChar, type Key } from '../input.ts';
+import { isChar, navigationKey, type Key } from '../input.ts';
 import { clock, type Hint, type Rect } from '../ui.ts';
 import { DrillScreen } from './drillBase.ts';
 
@@ -46,9 +46,16 @@ export class IgnitionDrill extends DrillScreen {
   }
 
   handle(k: Key): boolean {
-    if (!this.state.acknowledged && isChar(k, '1', '2')) {
-      this.state = setIgnitionMode(this.state, k.ch === '1' ? 'energize' : 'settle');
-      return true;
+    if (!this.state.acknowledged) {
+      if (isChar(k, '1', '2')) {
+        this.state = setIgnitionMode(this.state, k.ch === '1' ? 'energize' : 'settle');
+        return true;
+      }
+      const nav = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav);
+      if (nav.name === 'left' || nav.name === 'right' || nav.name === 'up' || nav.name === 'down') {
+        this.state = setIgnitionMode(this.state, this.state.mode === 'energize' ? 'settle' : 'energize');
+        return true;
+      }
     }
     if (isChar(k, ' ')) {
       if (!this.state.acknowledged) this.state = acknowledgeIgnition(this.state);

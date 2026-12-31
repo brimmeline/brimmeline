@@ -346,24 +346,60 @@ test('Nº 06: FLUENCY waits between rounds and holds results after the final Ent
   assert.equal(app.run!.drillSummaries[0].durationSec, 90);
 });
 
-test('Nº 03: ORIENTATION supports 3×3/4×4/5×5 difficulty, drops the shutter, and finishes on the deadline', (t) => {
+test('Nº 03: ROTATION supports 3×3/4×4/5×5 via 1-3 and Vim h/l, renders framed cells, and finishes on deadline', (t) => {
   const app = terminal(t);
   app.startRun(['spatial-grid']);
   const start = 1_000;
-  assert.match(render(app, start), /Easy 3×3/);
-  press(app, '2', start);
-  assert.match(render(app, start), /Medium 4×4/);
-  press(app, '3', start);
-  assert.match(render(app, start), /Hard 5×5/);
+  assert.match(render(app, start), /\[1 Easy 3×3\]/);
+  press(app, 'l', start);
+  assert.match(render(app, start), /\[2 Medium 4×4\]/);
+  press(app, 'l', start);
+  assert.match(render(app, start), /\[3 Hard 5×5\]/);
+  press(app, 'h', start);
+  assert.match(render(app, start), /\[2 Medium 4×4\]/);
+  // Verify 4×4 has horizontal cell dividers between rows
+  press(app, ' ', start);
+  const grid4 = render(app, start, 80, 26);
+  assert.match(grid4, /├─────┼─────┼─────┼─────┤/);
+  // Restart on 3×3 and verify classic spaced boxes + shutter drop
+  app.startRun(['spatial-grid']);
   press(app, '1', start);
   press(app, ' ', start);
-  assert.match(render(app, start), /(Rotate around grid center|Flip across (vertical|horizontal) axis).*Space to drop shutter/);
+  const grid3 = render(app, start, 80, 26);
+  assert.match(grid3, /(Rotate around grid center|Flip across (vertical|horizontal) axis).*Space to drop shutter/);
+  assert.match(grid3, /┌───────┐ ┌───────┐ ┌───────┐/);
   press(app, ' ', start + 500);
   assert.match(render(app, start + 500), /Stamp/);
   const end = start + SPATIAL_TOTAL_MS + 100;
   press(app, ' ', end);
   assert.equal(currentStage(app.run!).kind, 'drill');
   assert.match(render(app, end), /Last turn|Clean/);
+});
+
+test('Vim h/l switches idle options on Breath, Vigilance, and Arithmetic', (t) => {
+  const app = terminal(t);
+  app.startRun(['ignition']);
+  assert.match(render(app), /\[1 Energize\]/);
+  press(app, 'l');
+  assert.match(render(app), /\[2 Settle\]/);
+  press(app, 'h');
+  assert.match(render(app), /\[1 Energize\]/);
+
+  app.startRun(['running-count']);
+  assert.match(render(app), /\[1 Steady/);
+  press(app, 'l');
+  assert.match(render(app), /\[2 Brisk/);
+  press(app, 'l');
+  assert.match(render(app), /\[3 Fast/);
+  press(app, 'h');
+  assert.match(render(app), /\[2 Brisk/);
+
+  app.startRun(['velocity-rush']);
+  assert.match(render(app), /ARITHMETIC/);
+  press(app, 'l');
+  assert.match(render(app), /Estimate/);
+  press(app, 'h');
+  assert.match(render(app), /ARITHMETIC/);
 });
 
 test('Nº 08: VIGILANCE runs Dead Stop streams, switches skins, and lands exact crossings', (t) => {
