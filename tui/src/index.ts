@@ -13,6 +13,7 @@ import { drawPlate, PlateSim, SETTLE_MS } from './braillePlate.ts';
 import { createCustomArticle, parsePastedNewsletter, type ReadingArticle } from './core.ts';
 import { exportSessionsJson, loadLicense, loadPreferences, importSessionsJson, loadSessions, SESSIONS_STORAGE_KEY } from './core.ts';
 import { defaultDataDir, FileStorage } from './storage.ts';
+import { runRexWorker } from './rexWorker.ts';
 import { activateLicense, canSyncLicense, deactivateLicense, maskedKey, sessionCount, syncNow } from './sync.ts';
 import { DAYLIGHT, NIGHT } from './theme.ts';
 
@@ -69,12 +70,15 @@ interface Args {
   dataDir: string | null;
   theme: 'dark' | 'light' | undefined;
   color: boolean;
+  rexBlock: boolean;
+  cols: number;
+  rows: number;
 }
 
 export function parseArgs(argv: readonly string[]): Args {
   const args: Args = {
     help: false, version: false, plateDemo: null, exportJson: false, importFile: null, dataDir: null, theme: undefined,
-    color: !process.env.NO_COLOR,
+    color: !process.env.NO_COLOR, rexBlock: false, cols: 80, rows: 24,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -107,6 +111,9 @@ export function parseArgs(argv: readonly string[]): Args {
       case '--light': args.theme = 'light'; break;
       case '--dark': args.theme = 'dark'; break;
       case '--no-color': args.color = false; break;
+      case '--rex-block': args.rexBlock = true; break;
+      case '--cols': args.cols = Math.max(20, Number(inline ?? argv[++i]) || 80); break;
+      case '--rows': args.rows = Math.max(8, Number(inline ?? argv[++i]) || 24); break;
       default:
         throw new Error(`Unknown option.\nRun brimmeline --help for usage.`);
     }
@@ -213,6 +220,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }
 
   const storage = new FileStorage(args.dataDir ?? defaultDataDir());
+  if (args.rexBlock) {
+    runRexWorker({ storage, version: VERSION, cols: args.cols, rows: args.rows, theme: args.theme });
+    return;
+  }
   if (args.action) return licenseCommand(storage, args);
   if (args.exportJson) return void process.stdout.write(exportSessionsJson(storage) + '\n');
   if (args.importFile) {

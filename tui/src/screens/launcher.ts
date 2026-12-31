@@ -243,9 +243,9 @@ export class LauncherScreen implements Screen {
     const x = 2;
     const contentBottom = c.height - 2;
 
-    // Calm top header: wordmark, version, tagline. No scattered buttons.
+    // Calm top header: wordmark, version, web link, tagline. No scattered buttons.
     wordmark(c, x, 1, p);
-    c.text(x + 21, 1, `v${app.version}`, { fg: p.dim });
+    c.text(x + 21, 1, truncate(`v${app.version} · brimmeline.com`, Math.max(0, leftW - 21)), { fg: p.dim });
     c.text(x, 2, truncate('A short warm-up for words, numbers and attention.', leftW), { fg: p.muted });
 
     if (this.showKeys) {

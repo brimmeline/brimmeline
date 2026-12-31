@@ -45,6 +45,8 @@ export interface AppOptions extends SyncOptions {
   input: NodeJS.ReadStream;
   output: NodeJS.WriteStream;
   theme?: 'dark' | 'light';
+  /** Optional headless frame sink (used by the Rex non-terminal block worker). */
+  onFrame?: (canvas: Canvas, meta: { bg: number; settled: boolean; screen: string }) => void;
 }
 
 const MIN_W = 60;
@@ -66,6 +68,7 @@ export class App {
 
   private readonly input: NodeJS.ReadStream;
   private readonly output: NodeJS.WriteStream;
+  private readonly onFrame?: AppOptions['onFrame'];
   private readonly renderer = new DiffRenderer();
   private readonly launcher: LauncherScreen;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -80,12 +83,13 @@ export class App {
     this.requestFrame();
   };
 
-  constructor({ storage, version, input, output, theme, fetchImpl }: AppOptions) {
+  constructor({ storage, version, input, output, theme, fetchImpl, onFrame }: AppOptions) {
     this.syncOptions = { fetchImpl };
     this.storage = storage;
     this.version = version;
     this.input = input;
     this.output = output;
+    this.onFrame = onFrame;
     this.prefs = loadPreferences(storage);
     this.palette = paletteFor(theme ?? resolveTheme(this.prefs.theme, systemPrefersDark()));
     this.plate.setPreset(0);
@@ -97,12 +101,14 @@ export class App {
 
   start(): void {
     this.running = true;
-    this.output.write(TERM.altScreenOn + TERM.hideCursor + TERM.wrapOff + TERM.clear);
-    if (this.input.isTTY) this.input.setRawMode(true);
-    this.input.setEncoding('utf8');
-    this.input.on('data', this.onData);
-    this.input.resume();
-    this.output.on('resize', this.onResize);
+    if (!this.onFrame) {
+      this.output.write(TERM.altScreenOn + TERM.hideCursor + TERM.wrapOff + TERM.clear);
+      if (this.input.isTTY) this.input.setRawMode(true);
+      this.input.setEncoding('utf8');
+      this.input.on('data', this.onData);
+      this.input.resume();
+      this.output.on('resize', this.onResize);
+    }
     this.autoSync();
     this.requestFrame();
   }
@@ -118,12 +124,14 @@ export class App {
     }
     if (this.timer) clearTimeout(this.timer);
     if (this.immediate) clearImmediate(this.immediate);
-    this.input.off('data', this.onData);
-    this.output.off('resize', this.onResize);
-    if (this.input.isTTY) this.input.setRawMode(false);
-    this.input.pause();
-    if (this.input !== process.stdin) this.input.destroy();
-    this.output.write(TERM.reset + TERM.wrapOn + TERM.showCursor + TERM.altScreenOff);
+    if (!this.onFrame) {
+      this.input.off('data', this.onData);
+      this.output.off('resize', this.onResize);
+      if (this.input.isTTY) this.input.setRawMode(false);
+      this.input.pause();
+      if (this.input !== process.stdin) this.input.destroy();
+      this.output.write(TERM.reset + TERM.wrapOn + TERM.showCursor + TERM.altScreenOff);
+    }
   }
 
   quit(): void {
@@ -185,8 +193,12 @@ export class App {
       this.screen.render(c, now);
     }
     this.plateShown = this.plateDrawnThisFrame;
-    const out = this.renderer.frame(c);
-    if (out) this.output.write(out);
+    if (this.onFrame) {
+      this.onFrame(c, { bg: p.bg, settled: this.plate.settled, screen: this.screen.constructor.name });
+    } else {
+      const out = this.renderer.frame(c);
+      if (out) this.output.write(out);
+    }
     this.schedule(now);
   }
 
@@ -201,6 +213,27 @@ export class App {
   }
 
   /* -------------------------------- input -------------------------------- */
+
+  /** Dispatch a parsed Key directly (used by the Rex block worker). */
+  dispatchKey(k: Key, now = performance.now()): void {
+    if (!this.running) return;
+    if (isCtrl(k, 'c')) {
+      this.quit();
+      return;
+    }
+    if (isCtrl(k, 't') || (!this.screen.textInput && !this.screen.capturesT && k.name === 'char' && !k.ctrl && !k.alt && k.ch === 't')) {
+      this.toggleTheme();
+    } else {
+      this.screen.key(k, now);
+    }
+    this.requestFrame();
+  }
+
+  /** Trigger a synchronous resize repaint (used by the Rex block worker). */
+  notifyResize(): void {
+    this.renderer.invalidate();
+    this.requestFrame();
+  }
 
   private handleInput(data: string): void {
     const now = performance.now();
