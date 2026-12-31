@@ -107,6 +107,23 @@ and automatically renders a high-DPI **Kitty Graphics Chladni plate** inside Rex
 - **Read selected file in Diction (`Brimmeline: Read Selected File in Diction`):** Opens the text or
   Markdown file selected in a Rex file browser directly in `Nº 09: DICTION` beside your current pane.
 
+### Sessions and cross-device sync
+
+The Rex floating pane runs the same `brimmeline` binary and shares the same `~/.config/brimmeline/`
+data folder as any regular terminal on that machine — so sessions recorded in the floating pane and
+in standard terminals share one local history automatically, even offline.
+
+If you have a Brimmeline Polar lifetime key (up to 10 devices), activating it once on that machine
+(**U** in the launcher or `brimmeline --activate`) syncs sessions bidirectionally across:
+
+- the Rex floating pane and any terminal on that machine,
+- [brimmeline.com](https://brimmeline.com) in desktop browsers and mobile Safari / Home Screen PWA, and
+- any other machines you activate.
+
+If your Rex server runs on a remote host (such as a Linux dev VM) while you view it from Rex on Mac
+or iPhone, `brimmeline` runs on that remote host. Activating your key on that host uses 1 of your 10
+device slots and syncs those remote Rex sessions with your browser and phone as well.
+
 ### Options
 
 ```lua
@@ -307,6 +324,9 @@ Writes are atomic (temp file + rename), with mode `0600` in a `0700` directory.
 
 ## The plate
 
+In terminals that support the Kitty Graphics Protocol (Rex on macOS and iOS, Kitty, Ghostty, and
+WezTerm), `src/kittyPlate.ts` renders a high-DPI brushed-steel or aluminum disc with 6,400
+antialiased sand grains via `node:zlib` (disable with `--no-kitty-plate`). Everywhere else,
 `src/braillePlate.ts` simulates 3,200 sand grains on a circular plate driven by the web app's exact
 standing-wave field `J_n(kr)·cos(nθ)` (`app/src/core/chladniModes.ts`). Grains drift viscously down
 the gradient of the squared amplitude to the nodal lines, with the same velocity blending as the web
@@ -353,6 +373,9 @@ tui/
   src/app.ts            terminal lifecycle, on-demand frame scheduler, session-run state machine
   src/ansi.ts           cell canvas + diffing truecolor renderer (synchronized output, alt screen)
   src/braillePlate.ts   Braille raster + Chladni grain simulation + forged-steel drawing
+  src/kittyPlate.ts     high-DPI Kitty Graphics Chladni plate renderer (auto in Rex/Kitty/Ghostty)
+  src/rexIntegration.ts direct launch flags and embedded --rex-init Lua module
+  rex/brimmeline.lua    Rex floating-pane toggle, Command Palette routines, and Diction file action
   src/storage.ts        FileStorage (StorageLike) over ~/.config/brimmeline
   src/core.ts           the single bridge to app/src/core
   src/screens/          launcher, zen, history, probe, readiness, finish, and one file per drill

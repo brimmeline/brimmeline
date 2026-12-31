@@ -53,12 +53,22 @@ What it adds:
 - **Read selected file in Diction:** Open the file selected in a Rex file browser straight
   into `Nº 09: DICTION` beside your current pane.
 
+**Sessions & cross-device sync:** The Rex floating pane runs the same `brimmeline` CLI
+binary and shares `~/.config/brimmeline/` with any regular terminal on that machine (even
+offline). If you activate a Brimmeline Polar lifetime key once on that machine (`U` in the
+launcher or `brimmeline --activate`), sessions sync bidirectionally across the Rex floating
+pane, standard terminals, [brimmeline.com](https://brimmeline.com) on desktop and mobile
+Safari / Home Screen PWA, and up to 10 devices total. If your Rex server runs on a remote
+host (such as a Linux dev VM) while you view it from Mac or iPhone, `brimmeline` runs on
+that remote host — activating your key there uses 1 of your 10 device slots and syncs those
+sessions with your browser and phone too.
+
 See [tui/README.md#rex](tui/README.md#rex) for configuration options (`key`, `bounds`,
 `theme`, `kitty_plate`, `split_diction`).
 
 ## Or run a release ZIP directly
 
-Download `brimmeline-cli-v0.7.0.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
+Download `brimmeline-cli-v0.7.1.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
 
 ```sh
 node brimmeline.mjs
