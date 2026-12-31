@@ -1,5 +1,5 @@
 import { createDrillSeed, drawDrillRandom } from './drillRandom';
-import { isCloseLink, scoreDivergence, type DivergenceTable } from './divergence';
+import { findClosestNeighbor, resolveEntryVector, scoreDivergence, type DivergenceTable } from './divergence';
 import { percentile } from './probe';
 import type { DrillSummary, Rng } from './types';
 
@@ -54,7 +54,14 @@ export interface BabbleEntry {
   normalized: string;
   round: number;
   atMs: number;
+  /** Round 2 only: too close in meaning to some earlier entry of the round. */
   linked: boolean;
+  /** Round 2 only: whether the built-in 40,000-word dictionary recognized this entry. */
+  recognized?: boolean;
+  /** Round 2 only: the closest earlier entry of the round, when one is known. */
+  nearestMatch?: string;
+  /** Semantic distance to `nearestMatch`, 0–100. Absent when only the basic link check could run. */
+  nearestDistance?: number;
 }
 
 /** How long a half-typed word may still be filed to the round that just ended. */
@@ -121,7 +128,7 @@ export function createBabbleBurstState(sample = false, seed?: number | Rng): Bab
     phase: 'idle', roundStartedAtMs: 0, elapsedMs: 0, roundMs: sample ? 12_000 : 30_000, round: 0,
     prompts: [
       BABBLE_CATEGORY_PROMPTS[indices[0]],
-      'Type words as unrelated to each other as possible',
+      'Start with any random word, then jump far from every earlier word',
       BABBLE_ANGLE_PROMPTS[indices[1]],
     ],
     entries: [], unfinished: '',
@@ -155,6 +162,24 @@ export function startNextBabbleRound(state: BabbleBurstState, now: number): Babb
     ? { ...state, phase: 'live', round: state.round + 1, roundStartedAtMs: now, unfinished: '' } : state;
 }
 
+/** Check a Round 2 entry against every earlier one: by meaning if possible, else by repeats and word groups. */
+function checkWordDistance(
+  earlier: readonly BabbleEntry[],
+  text: string,
+  normalized: string,
+  table?: DivergenceTable | null,
+): Pick<BabbleEntry, 'linked' | 'recognized' | 'nearestMatch' | 'nearestDistance'> {
+  const recognized = table ? resolveEntryVector(table, text) !== null : undefined;
+  const recognizedPatch = recognized !== undefined ? { recognized } : {};
+  const neighbor = findClosestNeighbor(table, earlier.map((entry) => entry.text), text);
+  if (neighbor) {
+    return { linked: neighbor.isClose, nearestMatch: neighbor.match, nearestDistance: neighbor.distance, ...recognizedPatch };
+  }
+  const match = earlier.find((entry) => entry.normalized === normalized)
+    ?? earlier.find((entry) => ASSOCIATIONS.some((group) => group.has(normalized) && group.has(entry.normalized)));
+  return match ? { linked: true, nearestMatch: match.text, ...recognizedPatch } : { linked: false, ...recognizedPatch };
+}
+
 export function submitBabbleEntry(
   state: BabbleBurstState,
   text: string,
@@ -166,17 +191,12 @@ export function submitBabbleEntry(
   const next = tickBabbleBurst(startBabbleBurst(state, now), now, entry);
   if (next.phase !== 'live' && next.phase !== 'grace') return next;
   const normalized = entry.normalize('NFKC').toLowerCase();
-  const previous = next.entries.at(-1);
-  let linked = false;
-  if (next.round === 1 && previous?.round === 1) {
-    const semanticLink = isCloseLink(divergenceTable, previous.text, entry);
-    linked = semanticLink !== null
-      ? semanticLink
-      : normalized === previous.normalized || ASSOCIATIONS.some((group) => group.has(normalized) && group.has(previous.normalized));
-  }
+  const distanceCheck = next.round === 1
+    ? checkWordDistance(next.entries.filter((e) => e.round === 1), entry, normalized, divergenceTable)
+    : { linked: false };
   const filed = {
     ...next,
-    entries: [...next.entries, { text: entry, normalized, round: next.round, atMs: next.elapsedMs, linked }],
+    entries: [...next.entries, { text: entry, normalized, round: next.round, atMs: next.elapsedMs, ...distanceCheck }],
   };
   return next.phase === 'grace' ? endRound(filed) : filed;
 }
@@ -210,11 +230,12 @@ export function summarizeBabbleBurst(state: BabbleBurstState, divergenceTable?: 
   if (divergence.score !== null) {
     metrics.divergenceScore = divergence.score;
     metrics.divergenceWords = divergence.scoredCount;
+    if (divergence.closestPair) metrics.closestDistance = divergence.closestPair.distance;
   }
   const metricLabel = [
     `${totalCount} ${totalCount === 1 ? 'entry' : 'entries'}`,
     `${uniqueCount} unique`,
-    divergence.score !== null && `Divergence ${divergence.score}`,
+    divergence.score !== null && `Semantic distance ${divergence.score}`,
   ].filter(Boolean).join(' · ');
   return {
     drillId: 'babble-burst', durationSec: Math.round(state.elapsedMs / 1000), earlyExit: state.phase !== 'done',

@@ -77,8 +77,8 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   'read-retell': {
     id: 'read-retell',
     name: 'Nº 05: SYNTHESIS',
-    shortDesc: 'Read a passage aloud with a pacer, retell it from four keywords, then add two sentences of your own.',
-    targetDurationSec: 150,
+    shortDesc: 'Read a short passage with a pacer, then distill its core point into one sentence (18 words max).',
+    targetDurationSec: 120,
     inputs: ['keyboard', 'touch', 'voice'],
     availableInM2a: true,
     set: 'state-shifter',
@@ -86,9 +86,9 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   'impromptu-brief': {
     id: 'impromptu-brief',
     name: 'Nº 07: RHETORIC',
-    shortDesc: 'Make a short case along four beats, then adjust on the fly when an objection shows up.',
-    targetDurationSec: 120,
-    inputs: ['keyboard', 'touch', 'voice'],
+    shortDesc: 'Read a short argument, tuck it to its one-line claim, and lock the best logical judgment out of five.',
+    targetDurationSec: 110,
+    inputs: ['keyboard', 'touch'],
     availableInM2a: true,
     set: 'state-shifter',
   },
@@ -104,7 +104,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   'quick-connections': {
     id: 'quick-connections',
     name: 'Nº 02: ASSOCIATION',
-    shortDesc: 'Find the word connecting two clues (piano / lock → key), finishing with two without choices.',
+    shortDesc: 'Find and type the single word connecting three clues (cottage / swiss / cake → cheese).',
     targetDurationSec: 110,
     inputs: ['keyboard', 'touch'],
     availableInM2a: true,
@@ -113,7 +113,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   'babble-burst': {
     id: 'babble-burst',
     name: 'Nº 06: FLUENCY',
-    shortDesc: 'Type whatever comes to mind across three 30-second rounds.',
+    shortDesc: 'Type across three 30-second rounds, with a live semantic distance meter keeping Round 2 words far apart.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
     availableInM2a: true,
@@ -121,8 +121,8 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   },
   'spatial-grid': {
     id: 'spatial-grid',
-    name: 'Nº 03: ORIENTATION',
-    shortDesc: 'Remember which squares lit up, then replay growing paths on a 3 × 3 grid.',
+    name: 'Nº 03: ROTATION',
+    shortDesc: 'Mentally rotate and flip shapes across blind turns on a 3×3, 4×4, or 5×5 grid.',
     targetDurationSec: 90,
     inputs: ['keyboard', 'touch'],
     availableInM2a: true,
@@ -131,7 +131,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   ignition: {
     id: 'ignition',
     name: 'Nº 04: BREATH',
-    shortDesc: 'Two short sets of brisk nasal inhales and three firm palm presses.',
+    shortDesc: 'Energize (brisk nasal inhales + palm presses) or Settle (cyclic sighs) — with a fade-out visual pacer.',
     targetDurationSec: 80,
     inputs: ['keyboard', 'touch'],
     availableInM2a: true,
@@ -140,7 +140,7 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
   'running-count': {
     id: 'running-count',
     name: 'Nº 08: VIGILANCE',
-    shortDesc: 'Keep a running total as symbols flash by. Higher levels add a second count.',
+    shortDesc: 'Start and arrest a live symbol stream on the exact target count. Higher levels add folded rules.',
     targetDurationSec: 75,
     inputs: ['keyboard', 'touch'],
     availableInM2a: true,
@@ -151,14 +151,14 @@ export const DRILLS: Record<DrillId, DrillMeta> = {
 export function drillModalityLabel(id: DrillId): 'Silent' | 'Silent · type' | 'Silent · choose' | 'Speaking' {
   switch (id) {
     case 'reading':
-    case 'read-retell':
-    case 'impromptu-brief':
       return 'Speaking';
     case 'typing':
     case 'verbal-fluency':
     case 'babble-burst':
-      return 'Silent · type';
     case 'quick-connections':
+    case 'read-retell':
+      return 'Silent · type';
+    case 'impromptu-brief':
       return 'Silent · choose';
     default:
       return 'Silent';

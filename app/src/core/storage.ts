@@ -4,8 +4,11 @@ import { clampReadingWpm, DEFAULT_READING_WPM } from './reading';
 import { isIsoDay } from './isoDay';
 import { isDefaultKeybindings, normalizeKeybindings } from './keybindings';
 import type {
-  AppTheme, DrillSummary, InputMethod, LicenseState, ProbeSummary, RoutineId, SessionRecord, ThemePreference, UserPreferences,
+  AppSurface, AppTheme, DrillSummary, InputMethod, LicenseState, ProbeSummary, RoutineId, SavedSequence, SessionRecord, ThemePreference, UserPreferences,
 } from './types';
+
+export const MAX_SAVED_SEQUENCES = 12;
+export const MAX_SEQUENCE_NAME_LEN = 40;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -58,6 +61,14 @@ function isInputMethod(value: unknown): value is InputMethod {
   return value === 'keyboard' || value === 'touch';
 }
 
+export function isAppSurface(value: unknown): value is AppSurface {
+  return value === 'desktop' || value === 'mobile' || value === 'tui';
+}
+
+export function isDrillTier(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 24 && /^[a-z0-9-]+$/.test(value);
+}
+
 function isNumberBetween(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 }
@@ -80,6 +91,7 @@ function isProbeSummary(value: unknown): value is ProbeSummary {
 function isDrillSummary(value: unknown): value is DrillSummary {
   return isRecord(value)
     && isDrillId(value.drillId)
+    && (value.tier === undefined || isDrillTier(value.tier))
     && isNumberBetween(value.durationSec, 0, Number.MAX_VALUE)
     && typeof value.earlyExit === 'boolean'
     && typeof value.metricLabel === 'string'
@@ -131,6 +143,7 @@ export function isSessionRecord(value: unknown): value is SessionRecord {
     && isIsoDate(value.completedAtIso)
     && (value.routineId === null || isRoutineId(value.routineId))
     && isInputMethod(value.inputMethod)
+    && (value.surface === undefined || isAppSurface(value.surface))
     && typeof value.earlyExit === 'boolean'
     && isReadiness(value.readinessBefore)
     && isReadiness(value.readinessAfter)
@@ -167,11 +180,53 @@ function normalizeSession(value: unknown): SessionRecord | null {
   return isSessionRecord(value) ? value : null;
 }
 
+export function isSavedSequence(value: unknown): value is SavedSequence {
+  return isRecord(value)
+    && typeof value.id === 'string' && value.id.trim().length > 0 && value.id.length <= 64
+    && typeof value.name === 'string' && value.name.trim().length > 0 && value.name.trim().length <= MAX_SEQUENCE_NAME_LEN
+    && Array.isArray(value.drills) && value.drills.length >= 1 && value.drills.length <= 12
+    && value.drills.every(isActiveDrillId)
+    && isIsoDate(value.updatedAtIso);
+}
+
+export function normalizeSavedSequences(value: unknown): SavedSequence[] {
+  if (!Array.isArray(value)) return [];
+  const byId = new Map<string, SavedSequence>();
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim().slice(0, 64) : '';
+    const name = typeof item.name === 'string' ? item.name.trim().replace(/\s+/g, ' ').slice(0, MAX_SEQUENCE_NAME_LEN) : '';
+    const drills = Array.isArray(item.drills) ? item.drills.filter(isActiveDrillId).slice(0, 12) : [];
+    const updatedAtIso = isIsoDate(item.updatedAtIso) ? item.updatedAtIso : '';
+    if (!id || !name || drills.length === 0 || !updatedAtIso) continue;
+    byId.set(id, { id, name, drills, updatedAtIso });
+    if (byId.size >= MAX_SAVED_SEQUENCES) break;
+  }
+  return [...byId.values()];
+}
+
+export function mergeSavedSequences(
+  server: readonly SavedSequence[],
+  incoming: readonly SavedSequence[],
+): SavedSequence[] {
+  const byId = new Map<string, SavedSequence>();
+  for (const seq of [...server, ...incoming]) {
+    const current = byId.get(seq.id);
+    if (!current || Date.parse(seq.updatedAtIso) >= Date.parse(current.updatedAtIso)) {
+      byId.set(seq.id, seq);
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => Date.parse(b.updatedAtIso) - Date.parse(a.updatedAtIso))
+    .slice(0, MAX_SAVED_SEQUENCES);
+}
+
 function normalizePreferences(value: unknown): UserPreferences {
   const defaults = DEFAULT_PREFERENCES;
   if (!isRecord(value) || value.schemaVersion !== 1) return { ...defaults };
   const savedPlan: unknown[] = Array.isArray(value.lastCustomDrills) ? Array.from(value.lastCustomDrills) : [];
   const activePlan = savedPlan.every(isDrillId) ? savedPlan.filter(isActiveDrillId) : [];
+  const savedSequences = normalizeSavedSequences(value.savedSequences);
   const keybindings = value.keybindings !== undefined ? normalizeKeybindings(value.keybindings) : null;
   return {
     schemaVersion: 1,
@@ -191,6 +246,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     lastRoutineId: isRoutineId(value.lastRoutineId) ? value.lastRoutineId : defaults.lastRoutineId,
     lastExerciseId: isActiveDrillId(value.lastExerciseId) ? value.lastExerciseId : defaults.lastExerciseId,
     ...(activePlan.length ? { lastCustomDrills: activePlan } : {}),
+    ...(savedSequences.length ? { savedSequences } : {}),
     ritualDismissed: typeof value.ritualDismissed === 'boolean' ? value.ritualDismissed : defaults.ritualDismissed,
     customArticleText: typeof value.customArticleText === 'string' ? value.customArticleText : defaults.customArticleText,
     ...(typeof value.customArticleText === 'string' && typeof value.customArticleTitle === 'string' && value.customArticleTitle.trim()

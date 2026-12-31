@@ -1,16 +1,49 @@
 import { line, lineEdit } from '../lineEdit.ts';
 import { BOLD, type Canvas, textWidth, truncate } from '../ansi.ts';
 import {
-  BABBLE_GRACE_MS, babbleRoundCadence, babbleRoundThreeText, createBabbleBurstState,
+  BABBLE_GRACE_MS, CLOSE_LINK_COSINE, babbleRoundCadence, babbleRoundThreeText, createBabbleBurstState,
   scoreDivergence, startBabbleBurst, startNextBabbleRound, submitBabbleEntry, summarizeBabbleBurst, tickBabbleBurst,
-  type BabbleBurstState, type DrillSummary,
+  type BabbleBurstState, type BabbleEntry, type DrillSummary,
 } from '../core.ts';
 import { getDivergenceTable } from '../divergence.ts';
 import { isPrintable, type Key } from '../input.ts';
+import type { Palette } from '../theme.ts';
 import { clock, type Hint, progress, type Rect } from '../ui.ts';
 import { DrillScreen } from './drillBase.ts';
 
 const ROUNDS = ['Easy category', 'Disconnected', 'Open angles'];
+
+const RAIL_WIDTH = 17;
+const railCell = (distance: number) => Math.round(distance / 100 * (RAIL_WIDTH - 1));
+
+/** One line for Round 2: `0 ───────┼────◆──── 100 · nearest ocean (78)`. */
+function distanceBar(c: Canvas, x: number, w: number, y: number, entry: BabbleEntry | undefined, count: number, hasTable: boolean, p: Palette): void {
+  const { linked = false, recognized, nearestMatch, nearestDistance } = entry ?? {};
+  const rail = Array<string>(RAIL_WIDTH).fill('─');
+  rail[railCell(100 * (1 - CLOSE_LINK_COSINE))] = '┼';
+  const scale = hasTable ? `0 ${rail.join('')} 100` : '';
+  let label = '';
+  let labelFg = p.body;
+  if (count === 0) {
+    label = `${scale && ' · '}Any random word to start`;
+    labelFg = p.muted;
+  } else if (recognized === false && entry) {
+    label = `${scale && ' · '}Not in built-in dictionary`;
+    labelFg = p.muted;
+  } else if (nearestMatch !== undefined) {
+    const lead = `${scale && ' · '}${linked ? 'Close to' : 'nearest'} `;
+    const tail = nearestDistance === undefined ? '' : ` (${nearestDistance})`;
+    label = lead + truncate(nearestMatch, w - textWidth(scale + lead + tail)) + tail;
+    labelFg = linked ? p.danger : p.body;
+  } else if (entry) {
+    label = `${scale && ' · '}First word set · jump far next`;
+    labelFg = p.body;
+  }
+  const left = x + Math.max(0, Math.floor((w - textWidth(scale + label)) / 2));
+  const tone = linked ? p.danger : p.good;
+  c.text(c.text(left, y, scale, { fg: p.muted }), y, label, { fg: labelFg });
+  if (scale && nearestDistance !== undefined) c.set(left + 2 + railCell(nearestDistance), y, '◆', { fg: tone, attr: BOLD });
+}
 
 export class BabbleBurstDrill extends DrillScreen {
   readonly drillId = 'babble-burst';
@@ -109,11 +142,11 @@ export class BabbleBurstDrill extends DrillScreen {
       const jumps = s.entries.filter(entry => entry.round === 1).map(entry => entry.text);
       const { score, scoredCount, farthestPair } = scoreDivergence(getDivergenceTable(), jumps);
       if (score !== null) {
-        const label = `Divergence ${score}/100 · ${scoredCount} words`;
+        const label = `Semantic distance ${score}/100 · ${scoredCount} words`;
         const pair = farthestPair ? ` · Farthest: ${farthestPair.a} ↔ ${farthestPair.b}` : '';
         c.center(x, w, y + 2, textWidth(label + pair) <= w ? label + pair : label, { fg: p.good, attr: BOLD });
       }
-      else c.center(x, w, y + 2, 'Round 2 divergence needs at least 3 recognized words.', { fg: p.muted });
+      else c.center(x, w, y + 2, 'Needs 3+ Round 2 words in the built-in 40k dictionary.', { fg: p.muted });
       const ideas = babbleRoundThreeText(s);
       const lines: string[] = [];
       for (const idea of ideas.split('\n')) {
@@ -136,14 +169,14 @@ export class BabbleBurstDrill extends DrillScreen {
     const title = `${beat ? 'Next · ' : ''}Round ${round + 1} · ${ROUNDS[round]}`;
     c.center(x, w, y + 3, title, { fg: p.body });
     const prompt = round === 1
-      ? 'Type words unrelated to all others in this round'
+      ? 'Start with any word, then jump far from all others'
       : s.prompts[round];
     c.center(x, w, y + 4, prompt, { fg: p.accent, attr: BOLD });
     if (beat) {
       if (round === 1 && getDivergenceTable()) {
-        c.center(x, w, y + 6, 'Scored across every pair you type in Round 2.', { fg: p.body });
-        c.center(x, w, y + 7, 'Computed locally from 0 to 100; phrases count.', { fg: p.body });
-      } else c.center(x, w, y + 6, round === 1 ? 'Keep each word far from every other word this round.' : 'Any angle counts. Start thinking now.', { fg: p.body });
+        c.center(x, w, y + 6, 'No link to Round 1 — pick any random word to start.', { fg: p.body });
+        c.center(x, w, y + 7, 'Scored across every pair (built-in 40k dictionary).', { fg: p.body });
+      } else c.center(x, w, y + 6, round === 1 ? 'No link to Round 1 — pick any word, keep all far apart.' : 'Any angle counts. Start thinking now.', { fg: p.body });
       c.center(x, w, y + 8, 'Space to continue', { fg: p.accent, attr: BOLD });
       return;
     }
@@ -153,13 +186,22 @@ export class BabbleBurstDrill extends DrillScreen {
     c.text(x + 1, y + 6, offset ? '…' : '›', { fg: p.accent });
     c.text(x + 3, y + 6, this.field.chars.slice(offset, offset + w - 4).join(''), { fg: p.ink });
     c.set(x + 3 + this.field.cursor - offset, y + 6, this.field.chars[this.field.cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
-    const linked = round === 1 && last?.linked;
+    const roundEntries = s.entries.filter(entry => entry.round === round);
+    const lastInRound = roundEntries.at(-1);
+    const linked = round === 1 && lastInRound?.linked;
     const cue = s.phase === 'idle' ? `Type or press Space to start · 3 × ${s.roundMs / 1000} seconds`
       : s.phase === 'grace' ? `Finish this entry · Enter adds it to round ${round + 1}`
-      : linked ? 'Close link — jump further' : round === 2 ? 'Any angle counts.' : 'Type a word or phrase, then press Enter.';
+      : linked ? 'Close link — jump further'
+      : round === 1 && lastInRound?.recognized === false ? 'Counted · not in built-in dictionary (try common words)'
+      : round === 1 && roundEntries.length === 0 ? 'Start with any random word — no link to Round 1.'
+      : round === 2 ? 'Any angle counts.' : 'Type a word or phrase, then press Enter.';
     c.center(x, w, y + 7, cue, { fg: linked ? p.danger : p.body });
     let col = x;
     let row = y + 9;
+    if (round === 1) {
+      distanceBar(c, x, w, y + 8, lastInRound, roundEntries.length, getDivergenceTable() !== null, p);
+      row++;
+    }
     for (const entry of s.entries.slice(-12).reverse()) {
       if (entry.round !== round) break;
       const chip = '✓ ' + truncate(entry.text, w - 2);

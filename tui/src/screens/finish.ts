@@ -2,7 +2,8 @@ import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
 import {
   resolveKeybindings,
-  buildDumbbellSeries, computeExercisePerformance, describeRunPlan, DRILLS, evaluateMeasuredPair, SESSIONS_STORAGE_KEY, toRecord,
+  buildDumbbellSeries, computeExercisePerformance, describeRunPlan, DRILLS, evaluateMeasuredPair, formatTierLabel,
+  resolveDrillTier, SESSIONS_STORAGE_KEY, toRecord,
   type Run, type SessionRecord,
 } from '../core.ts';
 import { navigationKey, isChar, type Key } from '../input.ts';
@@ -81,7 +82,7 @@ export class FinishScreen implements Screen {
     const app = this.app;
     const p = app.palette;
     const run = this.run;
-    const record = this.saved?.record ?? toRecord(run, null, 'keyboard', { nowIso: () => new Date().toISOString() });
+    const record = this.saved?.record ?? toRecord(run, null, 'keyboard', { nowIso: () => new Date().toISOString() }, 'tui');
     const sessions = this.saved?.sessions ?? [...app.sessions().filter((s) => s.id !== record.id), record];
 
     const title = run.earlyExit ? 'Session ended early' : 'Session complete';
@@ -161,10 +162,12 @@ export class FinishScreen implements Screen {
       const metric = wrap(summary.metricLabel, cardW - 4);
       c.text(cx + 2, cy + 1, metric[0] ?? '', { fg: p.accent, attr: BOLD }, cardW - 4);
       if (metric[1]) c.text(cx + 2, cy + 2, metric[1], { fg: p.accent }, cardW - 4);
-      const perf = computeExercisePerformance(sessions, summary.drillId);
+      const tier = resolveDrillTier(summary);
+      const perf = computeExercisePerformance(sessions, summary.drillId, { tier, surface: 'tui' });
       if (perf && perf.runs > 0) {
+        const prefix = tier ? `${formatTierLabel(tier)} · ` : '';
         const median = perf.trailingMedian === null ? 'median after 3 runs' : `median ${formatValue(perf.trailingMedian, perf.unit)}`;
-        c.text(cx + 2, cy + 3, truncate(`${median} · best ${formatValue(perf.bestValue, perf.unit)}`, cardW - 4), { fg: p.body });
+        c.text(cx + 2, cy + 3, truncate(`${prefix}${median} · best ${formatValue(perf.bestValue, perf.unit)}`, cardW - 4), { fg: p.body });
       }
       c.text(cx + 2, cy + 4, status, { fg: summary.earlyExit ? p.dim : p.muted });
     });

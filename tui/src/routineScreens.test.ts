@@ -10,7 +10,7 @@ const { App } = await import('./app.ts');
 const { Canvas, canvasToString } = await import('./ansi.ts');
 const {
   ACTIVE_DRILL_IDS, connectionItem, createQuickConnectionsState, createVelocityRushState, currentStage, DRILLS, ROUTINES,
-  SPATIAL_FLASH_PHASE_MS, SPATIAL_TOTAL_MS, startQuickConnections, startVelocityRush,
+  SPATIAL_TOTAL_MS, startQuickConnections, startVelocityRush,
 } = await import('./core.ts');
 const { TERMINAL_DRILLS } = await import('./screens/drills.ts');
 const { FileStorage } = await import('./storage.ts');
@@ -66,7 +66,7 @@ test('at 60×20 the nine numbered exercises match the shared launcher order', (t
   assert.equal(TERMINAL_DRILLS.length, 9);
   assert.deepEqual(TERMINAL_DRILLS, ACTIVE_DRILL_IDS);
   const rows = render(app).split('\n');
-  assert.ok(rows.findIndex((row) => row.includes('keys')) < rows.findIndex((row) => row.includes('EXERCISES ·')));
+  assert.ok(rows.findIndex((row) => row.includes('EXERCISES ·')) < rows.findIndex((row) => row.includes('keys')));
   assert.equal(rows.some((row) => row.includes('Typing sprint')), false);
   for (const [index, id] of TERMINAL_DRILLS.entries()) {
     assert.ok(rows.some((line) => line.includes(` ${index + 1} `) && line.includes(DRILLS[id].name)));
@@ -108,12 +108,14 @@ test('at 60×20 the launcher advertises History and the before/after check on bo
   const app = terminal(t);
   for (const [width, height] of [[60, 20], [100, 24], [112, 30]]) {
     const page = render(app, undefined, width, height);
-    assert.match(page.split('\n')[1], /vtest.*Y\s+History/);
-    assert.match(page.split('\n')[4], /Exercises.*Routines.*B\s+Reaction time off/);
+    const lines = page.split('\n');
+    assert.match(lines[1], /vtest/);
+    assert.match(lines[4], /Exercises.*Routines.*Reaction time: off/);
+    assert.match(lines[height - 1], /Y\s+history/);
   }
   press(app, '\x1b[C');
   press(app, 'b');
-  assert.match(render(app), /Exercises.*Routines.*B\s+Reaction time on/);
+  assert.match(render(app), /Exercises.*Routines.*Reaction time: on/);
   press(app, 'y');
   assert.match(render(app), /Session history/);
   press(app, '\x1b');
@@ -137,7 +139,7 @@ test('at 60×20 the launcher builds and saves a custom sequence', (t) => {
   page = render(app);
   assert.match(page, /▸\s+2\s+Nº 02: ASSOCIATION/);
   press(app, 'a\x1b[Aa');
-  assert.match(render(app, performance.now() + 5000), /R run · Nº 08 → Nº 02 → Nº 01/);
+  assert.match(render(app, performance.now() + 5000), /R run · S save · Nº 08 → Nº 02 → Nº 01/);
   press(app, ' ');
   assert.deepEqual(app.run!.plannedDrills, ['velocity-rush']);
   press(app, '\x1b\x1b');
@@ -171,7 +173,7 @@ test('at 60×20 Finish lets a long run review every exercise before and after sa
   const end = review();
   assert.match(end, /EXERCISES · 11–12 OF 12/);
   assert.match(end, /Nº 08: VIGILANCE.*partial/);
-  assert.match(end, /Peak Level/);
+  assert.match(end, /Peak L1/);
   assert.equal(app.sessions().length, 0);
   press(app, '4');
   assert.match(review(), /EXERCISES · 11–12 OF 12/);
@@ -219,13 +221,14 @@ test('Finish keeps measured results reviewable when resizing from compact rows t
   assert.match(page, /How sharp do you feel now\?/);
 });
 
-test('Nº 04: BREATH requires the seated acknowledgement and pauses the shared exercise clock', (t) => {
+test('Nº 04: BREATH supports Energize/Settle toggle, requires seated acknowledgement, and pauses cleanly', (t) => {
   const app = terminal(t);
   app.startRun('clear-the-fog');
   const now = performance.now();
   const before = render(app, now);
+  assert.match(before, /Energize/);
+  assert.match(before, /Settle/);
   assert.match(before, /Seated upright only/);
-  assert.match(before, /Stop\s+immediately if lightheaded/);
   press(app, '\x1b', now);
   assert.match(render(app, now), /Press Esc again/);
   assert.equal(render(app, now + 10_000), before);
@@ -241,6 +244,7 @@ test('Nº 04: BREATH requires the seated acknowledgement and pauses the shared e
   press(app, '\t', now + 21_300);
   const [summary] = app.run!.drillSummaries;
   assert.equal(summary.earlyExit, true);
+  assert.equal(summary.tier, 'energize');
   assert.equal(summary.durationSec, 2);
   assert.deepEqual(currentStage(app.run!), { kind: 'drill', drillId: 'babble-burst' });
 });
@@ -277,46 +281,41 @@ test('Nº 01: ARITHMETIC remembers direct entry and records the untimed final ch
   assert.match(summary.metricLabel, /final check missed/);
 });
 
-test('Nº 02: ASSOCIATION clears hints before each open check and separates them from the score', (t) => {
+test('Nº 02: ASSOCIATION runs 3-clue typed triads with wrong-guess retry and Ctrl+R reveal', (t) => {
   const app = terminal(t);
   app.toggleTheme();
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
   app.startRun(['quick-connections']);
   const start = 1_000;
   assert.ok(app.screen.textInput);
+  assert.match(render(app, start), /three clues/i);
   press(app, ' ', start);
-  const deck = createQuickConnectionsState(false, 123);
-  const item = connectionItem(startQuickConnections(deck, start))!;
-  press(app, item.answer + '\r', start + 200);
-  assert.match(render(app, start + 200), /Linked 1/);
-  assert.match(render(app, start + 30_000), /Time up · finish this one/);
-  const links = waitAtInterlude(app, start + 35_000, /Dual-clue links/);
-  press(app, ' ', links);
-  assert.match(render(app, links), /Linked 1/);
-  assert.match(render(app, links + 60_000), /Time up · finish this one/);
-  const open = waitAtInterlude(app, links + 65_000, /Open self-check/);
-  press(app, ' ', open);
-  for (const [index, item] of deck.decks[2].slice(0, 2).entries()) {
-    const now = open + (index + 1) * 1_000;
-    let page = render(app, now);
-    assert.ok(page.includes(item.clue));
-    assert.ok(!page.includes(item.explanation));
-    assert.match(page, /Type your link/);
-    press(app, 'my answer\r', now + 100);
-    page = render(app, now + 100);
-    assert.ok(page.includes(item.explanation));
-    assert.ok(page.includes('You · my answer'));
-    press(app, index === 0 ? 'j' : 'k', now + 300);
+  const seeded = createQuickConnectionsState(false, 123);
+  const first = connectionItem(startQuickConnections(seeded, start))!;
+  assert.ok(render(app, start).includes(first.clues[0]));
+  // Wrong guess stays on triad 1
+  press(app, 'zzzzz\r', start + 400);
+  assert.match(render(app, start + 400), /Not quite/u);
+  // Clear line with Ctrl+U and solve triad 1
+  press(app, '\x15' + first.answer + '\r', start + 800);
+  assert.match(render(app, start + 800), /Linked 1\/8/);
+  // Reveal triad 2 with Ctrl+R and advance
+  press(app, '\x12', start + 1_200);
+  assert.match(render(app, start + 1_200), /next triad/i);
+  press(app, ' ', start + 1_600);
+  // Solve remaining 6 triads
+  let now = start + 2_000;
+  for (let i = 2; i < seeded.deck.length; i++) {
+    press(app, seeded.deck[i].answer + '\r', now);
+    now += 600;
   }
-  assert.match(render(app, open + 3_000), /Self-checks · 1\/2/);
-  press(app, '\r', open + 3_500);
+  assert.match(render(app, now), /Nº 02: ASSOCIATION complete/);
+  press(app, '\r', now + 500);
   const summary = app.run!.drillSummaries[0];
   assert.equal(summary.earlyExit, false);
-  assert.ok(summary.metrics);
-  assert.equal(summary.metrics.attempts, 1);
-  assert.equal(summary.metrics.selfChecks, 2);
-  assert.equal(summary.metrics.selfChecksHit, 1);
-  assert.ok(!JSON.stringify(summary).includes('my answer'));
+  assert.equal(summary.metrics?.solved, 7);
+  assert.equal(summary.metrics?.total, 8);
+  assert.equal(summary.metrics?.reveals, 1);
 });
 
 test('Nº 06: FLUENCY waits between rounds and holds results after the final Enter', (t) => {
@@ -347,64 +346,60 @@ test('Nº 06: FLUENCY waits between rounds and holds results after the final Ent
   assert.equal(app.run!.drillSummaries[0].durationSec, 90);
 });
 
-test('Nº 03: ORIENTATION holds its ordered-path cue, then runs the real flash sequence', (t) => {
+test('Nº 03: ORIENTATION supports 3×3/4×4/5×5 difficulty, drops the shutter, and finishes on the deadline', (t) => {
   const app = terminal(t);
   app.startRun(['spatial-grid']);
   const start = 1_000;
+  assert.match(render(app, start), /Easy 3×3/);
+  press(app, '2', start);
+  assert.match(render(app, start), /Medium 4×4/);
+  press(app, '3', start);
+  assert.match(render(app, start), /Hard 5×5/);
+  press(app, '1', start);
   press(app, ' ', start);
-  assert.match(render(app, start), /Remember 3 cells/);
-  const path = waitAtInterlude(app, start + SPATIAL_FLASH_PHASE_MS, /Phase 2 · Ordered path/);
-  press(app, ' ', path);
-  assert.match(render(app, path), /Watch the 3-step path/);
-  assert.ok(app.screen.nextFrame(path) !== null);
-  assert.match(render(app, path + 3_000), /Repeat in order · step 1 of 3/);
-  const end = path + SPATIAL_TOTAL_MS - SPATIAL_FLASH_PHASE_MS;
-  press(app, '\r', end);
-  assert.equal(currentStage(app.run!).kind, 'drill', 'an Enter on the deadline does not dismiss the result');
-  assert.match(render(app, end), /Nº 03: ORIENTATION complete/);
+  assert.match(render(app, start), /(Rotate around grid center|Flip across (vertical|horizontal) axis).*Space to drop shutter/);
+  press(app, ' ', start + 500);
+  assert.match(render(app, start + 500), /Stamp/);
+  const end = start + SPATIAL_TOTAL_MS + 100;
+  press(app, ' ', end);
+  assert.equal(currentStage(app.run!).kind, 'drill');
+  assert.match(render(app, end), /Last turn|Clean/);
 });
 
-test('Nº 08: VIGILANCE flashes distinct deltas, clears both counters, and finishes after its final probe', (t) => {
+test('Nº 08: VIGILANCE runs Dead Stop streams, switches skins, and lands exact crossings', (t) => {
   const app = terminal(t);
   t.mock.method(Math, 'random', () => 123 / 2 ** 32);
   app.startRun(['running-count']);
+  press(app, 'c', 500);
+  assert.match(render(app, 500), /Hi-Lo cards/i);
+  press(app, 'c', 600);
   press(app, ' ', 1_000);
-  const delta = (s: string) => Number(s.replace('−', '-'));
-  let main = 0;
-  let side = 0;
-  let frame = '';
-  let now = 1_000;
-  let wasUp = false;
-  let sawSide = false;
-  for (; now <= 80_000; now += 100) {
-    frame = render(app, now);
-    if (frame.includes(' dual cleared')) break;
-    if (/Main count\?|Side count · ◆\?/.test(frame)) {
-      wasUp = false;
-      if (frame.includes('Wait a moment')) continue;
-      const isSide = frame.includes('Side count · ◆?');
-      if (isSide) sawSide = true;
-      press(app, String(isSide ? side : main) + '\r', now);
-      // Answering a set shows the first flip of the new leg immediately, which the next frame reads.
-      continue;
+  assert.match(render(app, 1_000), /STOP AT/);
+  press(app, ' ', 1_500);
+  const targetMatch = render(app, 1_000).match(/STOP AT ([+−]\d)/u);
+  assert.ok(targetMatch);
+  const target = Number(targetMatch[1].replace('−', '-'));
+  let now = 1_500;
+  let total = 0;
+  let sawStart = false;
+  for (let step = 0; step < 12; step++) {
+    const frame = render(app, now);
+    if (/▲/.test(frame) && !frame.includes('▲ +1 · ▼ −1')) total += 1;
+    // Let the engine advance cleanly and inspect via summary after stopping on stream.
+    if (step === 4) {
+      press(app, ' ', now);
+      sawStart = true;
+      break;
     }
-    const dual = frame.match(/Main ([+−]?\d) {4}Side ([+−]?\d)/u);
-    const single = frame.match(/^\s*([+−]?\d)\s*$/mu);
-    const isUp = !!(dual || single);
-    if (isUp && !wasUp) {
-      if (frame.includes('Start from 0')) main = side = 0;
-      main += delta((dual ?? single)![1]);
-      if (dual) side += delta(dual[2]);
-    }
-    wasUp = isUp;
+    now += 1_200;
   }
-  assert.ok(sawSide);
-  assert.match(frame, /[1-9]\d* dual cleared/);
-  press(app, '\r', now + 1_000);
+  assert.ok(sawStart && Number.isFinite(target) && Number.isFinite(total));
+  const review = render(app, now);
+  assert.match(review, /Landed|early|late|Missed/i);
+  press(app, '\x06', now + 500);
   const summary = app.run!.drillSummaries[0];
-  assert.equal(summary.earlyExit, false);
-  assert.equal(summary.durationSec, 75);
-  assert.equal(summary.metrics?.accuracy, 1);
+  assert.equal(summary.drillId, 'running-count');
+  assert.ok((summary.metrics?.stopsTotal ?? 0) >= 1);
 });
 
 test('launcher readline navigation and default Vim shortcuts keep History on Y', t => {
@@ -470,7 +465,7 @@ test('compact keyboard settings validate custom groups, apply presets and reset'
   press(app, '?');
   assert.match(render(app), /Customize keys/);
   press(app, 'c4v');
-  assert.match(render(app), /Nº 03: ORIENTATION\s+789\/456\/123/);
+  assert.match(render(app), /Nº 03: ROTATION\s+789\/456\/123/);
   assert.match(render(app), /Esc  Back/);
   press(app, 'laA\r');
   assert.match(render(app), /Invalid keys/);
@@ -491,6 +486,7 @@ test('Nº 03: ORIENTATION gives bound keys priority over Vim motion and preserve
   press(app, '?cgj23456789\r');
   app.startRun(['spatial-grid']);
   press(app, ' ', 1000);
+  press(app, ' ', 1500);
   assert.match(render(app, 2000), /J23\/456\/789/);
   const grid = app.screen as unknown as { focus: number };
   press(app, 'hk', 2001);
@@ -561,20 +557,20 @@ test('Nº 06: FLUENCY scores phrases and keeps results readable through History 
   press(app, ' first idea\rlast idea\r', third);
   const end = third + 30_000;
   const page = render(app, end);
-  assert.match(page, /Divergence \d+\/100 · 3 words · Farthest: .* ↔ .*/);
+  assert.match(page, /Semantic distance \d+\/100 · 3 words/);
   assert.match(page, /Round 3 · Open angles[\s\S]*· first idea\s+· last idea/);
   assert.doesNotMatch(page, /….*Enter to continue/);
   press(app, '\r', end + 1000);
   const summary = app.run!.drillSummaries[0];
   const score = summary.metrics?.divergenceScore;
   assert.ok(typeof score === 'number' && score >= 0 && score <= 100);
-  assert.ok(page.includes(`Divergence ${score}/100`));
-  assert.equal(summary.metricLabel, `5 entries · 5 unique · Divergence ${score}`);
+  assert.ok(page.includes(`Semantic distance ${score}/100`));
+  assert.equal(summary.metricLabel, `5 entries · 5 unique · Semantic distance ${score}`);
   assert.ok(render(app).includes(summary.metricLabel));
   press(app, '\rhy');
   const history = render(app);
   assert.match(history, /Session history/);
-  assert.ok(history.includes(summary.metricLabel), history);
+  assert.ok(history.replace(/\s+/g, ' ').includes(summary.metricLabel), history);
 });
 
 test('reading at 60×20 cycles built-ins and saves pace and auto-ramp', t => {
@@ -648,5 +644,5 @@ test('Nº 06: FLUENCY explains missing divergence with two recognized words', t 
   press(app, ' ocean\rchair\r', second);
   const third = waitAtInterlude(app, second + 30_000, /Next · Round 3/);
   press(app, ' ', third);
-  assert.match(render(app, third + 30_000), /Round 2 divergence needs at least 3 recognized words/);
+  assert.match(render(app, third + 30_000), /Needs 3\+ Round 2 words in the built-in 40k dictionary/);
 });

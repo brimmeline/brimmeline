@@ -12,6 +12,7 @@ export type Rng = () => number; // uniform [0, 1)
 
 export type InputCapability = 'keyboard' | 'touch' | 'voice';
 export type InputMethod = 'keyboard' | 'touch';
+export type AppSurface = 'desktop' | 'mobile' | 'tui';
 
 export type ClassicDrillId =
   | 'mental-math'
@@ -302,6 +303,8 @@ export type SessionStage =
 
 export interface DrillSummary {
   drillId: DrillId;
+  /** Optional canonical difficulty or format tier (e.g. '3x3', '4x4', '5x5', 'brisk', 'fold'). */
+  tier?: string;
   durationSec: number; // elapsed time, including pauses
   earlyExit: boolean;
   metricLabel: string;
@@ -328,6 +331,8 @@ export interface SessionRecord {
   completedAtIso: string;
   routineId: RoutineId | null;
   inputMethod: InputMethod;
+  /** Where this session ran ('desktop' | 'mobile' | 'tui'). Optional for legacy v2 records. */
+  surface?: AppSurface;
   earlyExit: boolean;
   readinessBefore: number | null; // 1..5
   readinessAfter: number | null; // 1..5
@@ -359,6 +364,13 @@ export interface KeybindingPreferences {
   vimNav: boolean;
 }
 
+export interface SavedSequence {
+  id: string;
+  name: string;
+  drills: StateShifterDrillId[];
+  updatedAtIso: string;
+}
+
 export interface UserPreferences {
   schemaVersion: 1;
   theme: ThemePreference;
@@ -376,6 +388,8 @@ export interface UserPreferences {
   lastRoutineId: RoutineId | null;
   lastExerciseId?: DrillId | null;
   lastCustomDrills?: DrillId[];
+  /** Named custom sequences preserved locally and synced when Sync is enabled. */
+  savedSequences?: SavedSequence[];
   ritualDismissed?: boolean;
   customArticleText: string | null;
   /** The pasted article’s own title (a story headline or “Pasted newsletter”), when it has one. */

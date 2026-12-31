@@ -1,6 +1,8 @@
 import { DRILLS, isActiveDrillId, isCustomDrillPlan, ROUTINES } from './catalog';
 import { matchesProbeInputMethod } from './probe';
-import type { DrillId, DrillSummary, InputMethod, ProbeSummary, RoutineDefinition, RoutineId, RunPlan, SessionRecord, StateShifterDrillId } from './types';
+import type {
+  AppSurface, DrillId, DrillSummary, InputMethod, ProbeSummary, RoutineDefinition, RoutineId, RunPlan, SessionRecord, StateShifterDrillId,
+} from './types';
 
 export type Stage =
   | { kind: 'probe-before' }
@@ -175,6 +177,7 @@ export function toRecord(
   readinessAfter: number | null,
   fallbackInput: InputMethod,
   { nowIso }: Pick<SessionRunnerDependencies, 'nowIso'>,
+  surface?: AppSurface,
 ): SessionRecord {
   if (currentStage(run).kind !== 'finish') throw new Error('Complete the run before recording it.');
   return {
@@ -184,6 +187,7 @@ export function toRecord(
     completedAtIso: nowIso(),
     routineId: run.routineId,
     inputMethod: run.probeBefore?.inputMethod ?? run.probeAfter?.inputMethod ?? fallbackInput,
+    ...(surface ? { surface } : {}),
     earlyExit: run.earlyExit,
     readinessBefore: run.readinessBefore,
     readinessAfter: readinessAfter ?? run.readinessAfter,

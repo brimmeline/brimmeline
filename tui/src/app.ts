@@ -356,7 +356,7 @@ export class App {
 
   /** Build the v2 SessionRecord exactly as the web app does and persist it. */
   recordRun(run: Run, readinessAfter: number | null): { record: SessionRecord; sessions: SessionRecord[] } {
-    const record = toRecord(run, readinessAfter, 'keyboard', { nowIso: () => new Date().toISOString() });
+    const record = toRecord(run, readinessAfter, 'keyboard', { nowIso: () => new Date().toISOString() }, 'tui');
     const sessions = appendSession(this.storage, record);
     this.autoSync();
     if (this.run === run) this.run = null;

@@ -1,26 +1,31 @@
-import { line, lineEdit } from '../lineEdit.ts';
-import { BOLD, type Canvas } from '../ansi.ts';
+import { BOLD, wrap, type Canvas } from '../ansi.ts';
 import {
-  resolveKeybindings,
-  answerRunningCount, COUNT_GAP_MS, COUNT_LEVEL_MS, createRunningCountState, isCountFlipBlank,
-  isCountTimeUp, isProbeGuarded, RUNNING_COUNT_MS, setCountSkin, SIDE_PROBE_GUARD_MS,
-  startRunningCount, summarizeRunningCount, tickRunningCount,
+  COUNT_PACES, RUNNING_COUNT_MS,
+  continueRunningCount, countReviewTape, countSigned, countTarget, countVerdict, createRunningCountState,
+  isCountFlipBlank, launchRunningCountStream, nextCountUpdate, setCountPace, setCountSkin, startRunningCount, stopRunningCount,
+  summarizeRunningCount, tickRunningCount,
 } from '../core.ts';
 import { bindingIndex, isChar, type Key } from '../input.ts';
-import { clock, keycap, type Hint, type Rect } from '../ui.ts';
+import { bigText, bigTextWidth, clock, type Hint, type Rect } from '../ui.ts';
 import { DrillScreen, RepeatFilter } from './drillBase.ts';
 
+const PACES = Object.values(COUNT_PACES);
 
-const delta = (n: number) => n > 0 ? `+${n}` : String(n).replace('-', '−');
+// Match the five-row numeral font in ui.ts. Each row is centered independently.
+const GLYPHS: Record<string, string[]> = {
+  '▲': ['█', '███', '█████', '███████', '█████████'],
+  '▼': ['█████████', '███████', '█████', '███', '█'],
+  '◆': ['█', '█████', '█████████', '█████', '█'],
+  '·': ['', '', '██', '', ''],
+  A: ['███', '█   █', '█████', '█   █', '█   █'],
+  J: ['█████', '    █', '    █', '█   █', '███'],
+  Q: ['█████', '█   █', '█   █', '█  ██', '██████'],
+  K: ['█   █', '█  █ ', '███  ', '█  █ ', '█   █'],
+};
 
 export class RunningCountDrill extends DrillScreen {
-  get capturesT(): boolean { return this.kb.choices.includes('T'); }
-  private get kb() { return resolveKeybindings(this.app.prefs); }
   readonly drillId = 'running-count' as const;
   private state = createRunningCountState();
-  protected override get editing(): boolean { return !!this.state.probe && !this.finished(); }
-  private field = line();
-  private get entry(): string { return this.field.chars.join(''); }
   private readonly repeats = new RepeatFilter();
 
   finished(): boolean {
@@ -36,19 +41,8 @@ export class RunningCountDrill extends DrillScreen {
   }
 
   frameDelay(now: number): number | null {
-    const s = this.state;
-    if (s.phase === 'idle' || this.finished()) return null;
-    const left = RUNNING_COUNT_MS - s.elapsedMs;
-    let delay = left > 0 ? left % 1000 || 1000 : Infinity;
-    if (s.phase === 'stream') {
-      const end = s.flipAtMs + COUNT_LEVEL_MS[s.level - 1];
-      const edge = isCountFlipBlank(s, now) ? end : end - COUNT_GAP_MS;
-      delay = Math.min(delay, edge - now);
-      if (s.feedback) delay = Math.min(delay, s.feedbackUntilMs - now);
-    } else if (s.probe && isProbeGuarded(s.probe, now)) {
-      delay = Math.min(delay, s.probe.shownAtMs + SIDE_PROBE_GUARD_MS - now);
-    }
-    return Number.isFinite(delay) ? Math.max(1, delay) : null;
+    const due = nextCountUpdate(this.state);
+    return due === null ? null : Math.max(1, due - now);
   }
 
   status(): string {
@@ -56,82 +50,95 @@ export class RunningCountDrill extends DrillScreen {
   }
 
   keyHints(): Hint[] {
-    if (this.state.probe) return [['0–9 −', 'type'], [this.kb.choices.join(' '), 'choose'], ['Enter', 'submit']];
-    return this.state.phase === 'idle' ? [['Space', 'start'], ['C', 'skin']] : [['C', 'switch & reset']];
-  }
-
-  override key(k: Key, now: number): void {
-    if (k.name === 'enter') return super.key(k, now);
-    const repeat = this.repeats.isRepeat(k, now);
-    if (repeat && (isChar(k, 'c') || bindingIndex(k, this.kb.choices) >= 0)) return;
-    super.key(k, now);
+    switch (this.state.phase) {
+      case 'idle': return [['Space', 'begin'], ['C', 'skin'], ['1/2/3', 'speed']];
+      case 'brief': return [['Space', 'start stream'], ['C', 'skin'], ['1/2/3', 'speed']];
+      case 'stream': return [['Space', 'STOP']];
+      case 'review': return [['Space', 'next']];
+      case 'done': return [];
+    }
   }
 
   handle(k: Key, now: number): boolean {
     const s = this.state;
     if (this.finished()) return false;
-    if (k.name === 'enter' && this.repeats.isRepeat(k, now)) return false;
-    if (!s.probe) {
-      if (isChar(k, 'c')) this.state = setCountSkin(s, s.skin === 'cards' ? 'symbols' : 'cards', now);
-      else if (isChar(k, ' ') && s.phase === 'idle') this.state = startRunningCount(s, now);
-      else return false;
+    const paceIdx = (s.phase === 'idle' || s.phase === 'brief') ? bindingIndex(k, ['1', '2', '3']) : -1;
+    if (paceIdx >= 0) {
+      this.state = setCountPace(s, PACES[paceIdx].id);
       return true;
     }
-
-    const index = bindingIndex(k, this.kb.choices);
-    if (index >= 0 || (k.name === 'enter' && /^-?\d+$/.test(this.entry))) {
-      const answer = index >= 0 ? s.probe.choices[index] : Number(this.entry);
-      this.state = answerRunningCount(s, s.probe, answer, now);
-      if (this.state.probe !== s.probe) this.field = line();
-    } else return lineEdit(this.field, k, next => /^-?\d*$/u.test(next) && next.length <= 4);
+    if (!isChar(k, ' ', 'c')) return false;
+    if (this.repeats.isRepeat(k, now)) return true;
+    if (isChar(k, 'c')) {
+      this.state = setCountSkin(s, s.skin === 'symbols' ? 'cards' : 'symbols', now);
+      return true;
+    }
+    switch (s.phase) {
+      case 'idle': this.state = startRunningCount(s, now); break;
+      case 'brief': this.state = launchRunningCountStream(s, now); break;
+      case 'stream': this.state = stopRunningCount(s, now); break;
+      case 'review': this.state = continueRunningCount(s, now); break;
+    }
     return true;
   }
 
   body(c: Canvas, area: Rect, now: number): void {
     const { x, w } = area;
-    const y = area.y + Math.floor((area.h - 11) / 2);
+    const y = area.y + Math.floor((area.h - 12) / 2);
     const p = this.app.palette;
     const s = this.state;
     const cards = s.skin === 'cards';
-    const dual = s.level >= 4;
-    const side = cards ? 'Aces' : '◆';
     const line = (row: number, text: string, fg = p.body, attr = 0) =>
       c.center(x, w, y + row, text, { fg, attr });
 
     if (this.finished()) {
-      line(2, `Peak level ${s.peakLevel}  ·  ${s.flipsSeen} flashes`, p.ink, BOLD);
-      line(4, `${s.probesCorrect}/${s.probesTotal} probes correct  ·  ${s.dualCleared} dual cleared`);
-    } else {
-      line(0, `${cards ? 'Cards' : 'Symbols'}  ·  Level ${s.level}  ·  ${dual ? 'Two counts' : 'One count'}  ·  ${s.probesCorrect}/${s.probesTotal} correct`);
-      const legend = cards ? '2–6 +1    7–9 0    10/J/Q/K/A −1' : '▲ +1    ▼ −1    Dot (·) 0';
-      line(2, legend + (dual ? `    ${side} +1 side` : ''), p.muted);
+      line(3, 'VIGILANCE', p.accent, BOLD);
+      line(5, summarizeRunningCount(s).metricLabel, p.ink, BOLD);
+      line(7, `${s.flipsSeen} flashes  ·  ${s.missedCrossings} missed crossings`, p.muted);
+      return;
     }
 
-    if (s.phase === 'idle') {
-      line(5, 'Space to start', p.accent, BOLD);
-      line(7, 'Count from zero. Answer when the flashes stop.');
-      line(9, 'From level 4, keep a separate side count.', p.muted);
-    } else if (s.probe) {
-      const prompt = s.probe.register === 'main' ? 'Main count?' : `Side count · ${side}?`;
-      line(4, (isCountTimeUp(s) ? 'Final probe  ·  ' : '') + prompt, p.ink, BOLD);
-      s.probe.choices.forEach((value, i) => {
-        const end = keycap(c, x + Math.floor((w - 40) / 2) + i * 11, y + 6, this.kb.choices[i], p);
-        c.text(end + 1, y + 6, String(value), { fg: p.ink, attr: BOLD });
+    line(0, `${cards ? 'Hi-Lo cards' : 'Symbols'} · ${COUNT_PACES[s.pace].label} · L${s.level} · ${s.exactStops}/${s.stopsTotal} landed`);
+    const run = s.run;
+    if (s.phase === 'idle' || !run) {
+      line(2, 'VIGILANCE', p.accent, BOLD);
+      const speeds = PACES.map((opt, i) => {
+        const tag = `${i + 1} ${opt.label} ${(opt.ms[0] / 1000).toFixed(1)}s`;
+        return opt.id === s.pace ? `[${tag}]` : ` ${tag} `;
       });
-      const { chars, cursor } = this.field;
-      line(8, `Your count   ${chars.slice(0, cursor).join('')}▏${chars.slice(cursor).join('')}`, p.accent, BOLD);
-      if (isProbeGuarded(s.probe, now)) line(10, 'Wait a moment…', p.muted);
-    } else if (s.phase === 'stream' && s.flip && !isCountFlipBlank(s, now)) {
-      const f = s.flip;
-      line(4, f.label, p.accent, BOLD);
-      line(6, dual ? `Main ${delta(f.delta)}    Side ${delta(f.side)}` : delta(f.delta), p.ink, BOLD);
-      if (s.legFlips === 1) line(8, 'Start from 0', p.muted);
+      line(4, speeds.join(' '), p.ink, BOLD);
+      line(6, cards ? 'Blackjack Hi-Lo: 2–6 = +1 · 7–9 = 0 · 10/J/Q/K/A = −1' : 'Count from zero: ▲ = +1 · ▼ = −1 · · = 0');
+      line(7, 'Stop the stream the exact instant you hit the target.');
+      line(9, 'Space to begin · C switches Symbols / Hi-Lo cards', p.accent);
+    } else if (s.phase === 'review') {
+      line(2, countVerdict(s), s.outcome === 'landed' ? p.good : p.danger, BOLD);
+      line(3, `Target ${countTarget(run.sequence[run.crossingIndex].activeTarget)}`);
+      const tape = countReviewTape(s).map(({ label, runningTotal }, i) => {
+        const tick = `${label}${cards ? '·' : ''}${countSigned(runningTotal)}`;
+        const marked = i === run.crossingIndex ? `[${tick}]` : tick;
+        return s.outcome !== 'missed' && i === s.tape.length - 1 ? `>${marked}<` : marked;
+      });
+      wrap(tape.join(' '), w).forEach((row, i) => line(5 + i, row, p.ink, BOLD));
+      line(8, s.outcome === 'missed' ? '[ ] crossing' : '[ ] crossing    > < your stop', p.muted);
+      line(10, 'Space for next', p.accent);
+      return;
+    } else {
+      line(2, `STOP AT ${countTarget(run.target)}`, p.ink, BOLD);
+      if (run.rule) {
+        line(3, s.phase === 'brief'
+          ? `IF ${run.rule.label} APPEARS → TARGET BECOMES ${countTarget(run.rule.target)}`
+          : '▰ 1 rule active', p.accent);
+      }
+      if (s.phase === 'brief') {
+        line(6, 'Start from zero', p.body);
+        line(8, 'Space to start stream', p.accent, BOLD);
+      } else if (!isCountFlipBlank(s, now)) {
+        const label = s.tape.at(-1)!.label;
+        const glyph = GLYPHS[label];
+        if (glyph) glyph.forEach((row, i) => line(5 + i, row, p.accent, BOLD));
+        else bigText(c, x + Math.floor((w - bigTextWidth(label)) / 2), y + 5, label, p.accent);
+      }
     }
-
-    if (!s.probe && s.feedback) {
-      if (s.feedback === '✓') line(9, '✓ Correct', p.good);
-      else s.feedback.split(' · × ').forEach((miss, i) =>
-        line(9 + i, miss.split(' — ')[0].replace(/^× /, 'Miss · '), p.danger));
-    }
+    line(11, cards ? '2–6 +1    7–9 0    10/J/Q/K/A −1' : '▲ +1    ▼ −1    · 0' + (run?.rule ? '    ◆ 0' : ''), p.muted);
   }
 }

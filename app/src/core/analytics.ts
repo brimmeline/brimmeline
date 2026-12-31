@@ -1,8 +1,73 @@
 import { matchesProbeInputMethod, percentile } from './probe';
 import { describeRunPlan } from './sessionRunner';
 import type {
-  DrillId, DrillSummary, DumbbellPoint, InputMethod, RoutineEffectivenessStat, RoutineId, SessionRecord,
+  AppSurface, DrillId, DrillSummary, DumbbellPoint, InputMethod, RoutineEffectivenessStat, RoutineId, SessionRecord,
 } from './types';
+
+const SURFACE_ORDER: readonly AppSurface[] = ['desktop', 'mobile', 'tui'];
+
+const TIER_LABELS: Record<string, string> = {
+  '3x3': '3×3',
+  '4x4': '4×4',
+  '5x5': '5×5',
+  steady: 'Steady',
+  brisk: 'Brisk',
+  fast: 'Fast',
+  'steady-cards': 'Steady · Cards',
+  'brisk-cards': 'Brisk · Cards',
+  'fast-cards': 'Fast · Cards',
+  energize: 'Energize',
+  settle: 'Settle',
+};
+
+const TIER_RANK: Record<string, number> = {
+  '3x3': 1, '4x4': 2, '5x5': 3,
+  steady: 10, brisk: 11, fast: 12,
+  'steady-cards': 20, 'brisk-cards': 21, 'fast-cards': 22,
+  energize: 40, settle: 41,
+};
+
+/** Resolve where a session ran. Legacy v2 records without `surface` infer mobile from touch, desktop from keyboard. */
+export function resolveSessionSurface(session: Pick<SessionRecord, 'surface' | 'inputMethod'>): AppSurface {
+  if (session.surface) return session.surface;
+  return session.inputMethod === 'touch' ? 'mobile' : 'desktop';
+}
+
+/** Resolve canonical difficulty/format tier for a drill summary, including legacy metric fallbacks. */
+export function resolveDrillTier(summary: Pick<DrillSummary, 'drillId' | 'tier' | 'metrics'>): string | null {
+  if (summary.tier) return summary.tier;
+  const { drillId, metrics } = summary;
+  if (drillId === 'spatial-grid' && metrics?.gridSize && [3, 4, 5].includes(metrics.gridSize)) {
+    return `${metrics.gridSize}x${metrics.gridSize}`;
+  }
+  if (drillId === 'running-count' && (metrics?.paceRank || metrics?.skinCards)) {
+    const pace = metrics.paceRank === 3 ? 'fast' : metrics.paceRank === 2 ? 'brisk' : 'steady';
+    return metrics.skinCards ? `${pace}-cards` : pace;
+  }
+  return null;
+}
+
+export function formatTierLabel(tier: string): string {
+  return TIER_LABELS[tier] ?? tier;
+}
+
+export function formatSurfaceLabel(surface: AppSurface): string {
+  return surface === 'tui' ? 'TUI' : surface === 'mobile' ? 'Mobile' : 'Desktop';
+}
+
+export function formatSurfaceShort(surface: AppSurface): string {
+  return surface === 'tui' ? 'tui' : surface === 'mobile' ? 'mob' : 'web';
+}
+
+export function availableSurfaces(sessions: readonly SessionRecord[]): AppSurface[] {
+  const seen = new Set(sessions.map(resolveSessionSurface));
+  return SURFACE_ORDER.filter((s) => seen.has(s));
+}
+
+export function filterSessionsBySurface(sessions: readonly SessionRecord[], surface: AppSurface | 'all'): SessionRecord[] {
+  if (surface === 'all') return [...sessions];
+  return sessions.filter((session) => resolveSessionSurface(session) === surface);
+}
 
 export function roundedDeltaMs(beforeMs: number, afterMs: number): number {
   return Math.round(afterMs) - Math.round(beforeMs);
@@ -131,13 +196,15 @@ export const exerciseScores = {
   'babble-burst': { metric: 'uniqueCount', label: 'Unique entries', unit: 'entries' },
   'running-count': { metric: 'probesCorrect', label: 'Probes cleared', unit: 'probes' },
   'spatial-grid': { metric: 'cellsCleared', label: 'Cells recalled', unit: 'cells' },
-  'impromptu-brief': { metric: 'beatsHit', label: 'Structure beats', unit: 'beats' },
+  'impromptu-brief': { metric: 'beatsHit', label: 'Judgments', unit: 'judgments' },
 } as const;
 
 export type ScorableDrillId = keyof typeof exerciseScores;
 
 export interface ExercisePerformance {
   drillId: ScorableDrillId;
+  tier?: string | null;
+  surface?: AppSurface | 'all';
   label: string;
   unit: (typeof exerciseScores)[ScorableDrillId]['unit'] | 'ms' | 'levels';
   higherIsBetter: boolean;
@@ -185,18 +252,27 @@ export function comparisonTag(value: number, bestValue: number | null, higherIsB
   return improved ? 'Personal best' : null;
 }
 
-export function computeExercisePerformance(sessions: readonly SessionRecord[], drillId: DrillId): ExercisePerformance | null {
+export function computeExercisePerformance(
+  sessions: readonly SessionRecord[],
+  drillId: DrillId,
+  options?: { tier?: string | null; surface?: AppSurface | 'all' },
+): ExercisePerformance | null {
   if (!Object.hasOwn(exerciseScores, drillId)) return null;
   const scorableId = drillId as ScorableDrillId;
   const { label, unit } = exerciseScores[scorableId];
   const higherIsBetter = scorableId !== 'trail-making';
+  const surfaceFilter = options?.surface ?? 'all';
+  const tierFilter = options?.tier;
   const unique = new Map(sessions.map((session) => [session.id, session]));
-  const ordered = [...unique.values()].sort((a, b) => Date.parse(a.completedAtIso) - Date.parse(b.completedAtIso));
+  const ordered = [...unique.values()]
+    .filter((session) => surfaceFilter === 'all' || resolveSessionSurface(session) === surfaceFilter)
+    .sort((a, b) => Date.parse(a.completedAtIso) - Date.parse(b.completedAtIso));
   const values: number[] = [];
   let bestValue: number | null = null;
   let priorBestValue: number | null = null;
   for (const { drillSummaries } of ordered) {
     for (const summary of drillSummaries) {
+      if (tierFilter !== undefined && resolveDrillTier(summary) !== tierFilter) continue;
       const value = primaryScore(summary, scorableId);
       if (value === null) continue;
       values.push(value);
@@ -210,6 +286,8 @@ export function computeExercisePerformance(sessions: readonly SessionRecord[], d
   const baseline = values.slice(0, values.length > 3 ? -1 : values.length).sort((a, b) => a - b);
   return {
     drillId: scorableId,
+    ...(tierFilter !== undefined ? { tier: tierFilter } : {}),
+    ...(options?.surface !== undefined ? { surface: surfaceFilter } : {}),
     label,
     unit,
     higherIsBetter,
@@ -220,6 +298,34 @@ export function computeExercisePerformance(sessions: readonly SessionRecord[], d
     priorBestValue,
     recentValues: values.slice(-10),
   };
+}
+
+/** Played tier series for one drill (within a surface scope), ordered naturally and never pooling difficulties. */
+export function computeExerciseTierPerformances(
+  sessions: readonly SessionRecord[],
+  drillId: DrillId,
+  surface: AppSurface | 'all' = 'all',
+): ExercisePerformance[] {
+  if (!Object.hasOwn(exerciseScores, drillId)) return [];
+  const scorableId = drillId as ScorableDrillId;
+  const scoped = filterSessionsBySurface(sessions, surface);
+  const tiers = new Set<string | null>();
+  for (const session of scoped) {
+    for (const summary of session.drillSummaries) {
+      if (primaryScore(summary, scorableId) === null) continue;
+      tiers.add(resolveDrillTier(summary));
+    }
+  }
+  const sorted = [...tiers].sort((a, b) => {
+    if (a === null) return 1;
+    if (b === null) return -1;
+    const ra = TIER_RANK[a] ?? 99;
+    const rb = TIER_RANK[b] ?? 99;
+    return ra !== rb ? ra - rb : a.localeCompare(b);
+  });
+  return sorted
+    .map((tier) => computeExercisePerformance(scoped, drillId, { tier, surface }))
+    .filter((perf): perf is ExercisePerformance => perf !== null && perf.runs > 0);
 }
 
 export interface DrillEffort {

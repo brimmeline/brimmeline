@@ -21,6 +21,15 @@ export interface DivergencePair {
   readonly distance: number;
 }
 
+/** The earlier entry closest in meaning to a new one. */
+export interface NearestNeighbor {
+  readonly match: string;
+  /** Semantic distance, rounded and clamped to 0–100. */
+  readonly distance: number;
+  readonly similarity: number;
+  readonly isClose: boolean;
+}
+
 export interface DivergenceResult {
   readonly score: number | null;
   readonly scoredCount: number;
@@ -35,6 +44,10 @@ const STOP_WORDS = new Set([
   'be', 'been', 'being', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'this', 'that',
   'these', 'those', 'very', 'just', 'some', 'any',
 ]);
+
+const tidyEntry = (text: string) => text.trim().replace(/\s+/g, ' ');
+const normalizeEntry = (text: string) => tidyEntry(text).normalize('NFKC').toLowerCase();
+const toDistanceScale = (distance: number) => Math.max(0, Math.min(100, Math.round(distance)));
 
 /** Parse our compact BMDT v1 binary embedding file (20-byte header + newline words + int8 matrix). */
 export function parseDivergenceTable(bytes: Uint8Array): DivergenceTable {
@@ -192,6 +205,49 @@ export function isCloseLink(
 }
 
 /**
+ * Find the closest of ALL earlier entries to `candidate`, not just the one before it.
+ * An exact repeat always matches at distance 0, even when the word itself is not in the table.
+ * Returns null if the table isn't loaded, or if the candidate or every earlier entry is unknown.
+ */
+export function findClosestNeighbor(
+  table: DivergenceTable | null | undefined,
+  previousEntries: readonly string[],
+  candidate: string,
+): NearestNeighbor | null {
+  const target = normalizeEntry(candidate);
+  if (!table || !target) return null;
+
+  const unique = new Map<string, string>();
+  for (const raw of previousEntries) {
+    const key = normalizeEntry(raw);
+    if (key && !unique.has(key)) unique.set(key, tidyEntry(raw));
+  }
+  const repeat = unique.get(target);
+  if (repeat !== undefined) return { match: repeat, distance: 0, similarity: 1, isClose: true };
+
+  const candidateVec = resolveEntryVector(table, target);
+  if (!candidateVec) return null;
+  let match: string | null = null;
+  let similarity = -Infinity;
+  for (const text of unique.values()) {
+    const vec = resolveEntryVector(table, text);
+    if (!vec) continue;
+    const sim = cosineSimilarity(candidateVec, vec);
+    if (sim > similarity) {
+      similarity = sim;
+      match = text;
+    }
+  }
+  if (match === null) return null;
+  return {
+    match,
+    distance: toDistanceScale(100 * (1 - similarity)),
+    similarity,
+    isClose: similarity >= CLOSE_LINK_COSINE,
+  };
+}
+
+/**
  * Compute mean pairwise semantic distance (0–100 DAT scale) across unique recognized entries.
  * Requires at least DIVERGENCE_MIN_WORDS (3) recognized unique entries.
  */
@@ -202,9 +258,9 @@ export function scoreDivergence(
   const unique: string[] = [];
   const seen = new Set<string>();
   for (const raw of entries) {
-    const trimmed = raw.trim().replace(/\s+/g, ' ');
+    const trimmed = tidyEntry(raw);
     if (!trimmed) continue;
-    const norm = trimmed.normalize('NFKC').toLowerCase();
+    const norm = normalizeEntry(trimmed);
     if (seen.has(norm)) continue;
     seen.add(norm);
     unique.push(trimmed);
@@ -233,7 +289,7 @@ export function scoreDivergence(
       const dist = semanticDistance(resolved[i].vec, resolved[j].vec);
       totalDistance += dist;
       pairCount++;
-      const rounded = Math.max(0, Math.min(100, Math.round(dist)));
+      const rounded = toDistanceScale(dist);
       if (dist < minDist) {
         minDist = dist;
         closestPair = { a: resolved[i].text, b: resolved[j].text, distance: rounded };
@@ -244,6 +300,6 @@ export function scoreDivergence(
       }
     }
   }
-  const score = Math.max(0, Math.min(100, Math.round(totalDistance / pairCount)));
+  const score = toDistanceScale(totalDistance / pairCount);
   return { score, scoredCount: resolved.length, totalUnique: unique.length, closestPair, farthestPair };
 }

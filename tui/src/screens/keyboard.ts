@@ -8,7 +8,7 @@ import { isChar, type Key } from '../input.ts';
 import { line, lineEdit } from '../lineEdit.ts';
 
 const groups = [
-  ['g', 'Nº 03: ORIENTATION', 'spatialGrid'],
+  ['g', 'Nº 03: ROTATION', 'spatialGrid'],
   ['l', 'Left / Right', 'leftRight'],
   ['c', 'Choices', 'choices'],
 ] as const;

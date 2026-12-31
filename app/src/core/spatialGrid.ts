@@ -3,280 +3,269 @@ import { percentile } from './probe';
 import type { DrillSummary, Rng } from './types';
 
 export const SPATIAL_GRID_KEYS = ['Q', 'W', 'E', 'A', 'S', 'D', 'Z', 'X', 'C'] as const;
-export const SPATIAL_FLASH_PHASE_MS = 35_000;
 export const SPATIAL_TOTAL_MS = 90_000;
-export const SPATIAL_FLASH_SHOW_MS = 780;
-export const SPATIAL_PATH_STEP_MS = 450;
-export const SPATIAL_PATH_LIT_MS = 360;
-export const SPATIAL_FEEDBACK_CLEAN_MS = 850;
-export const SPATIAL_FEEDBACK_MISS_MS = 1_150;
-export const SPATIAL_SAMPLE_ROUNDS_PER_PHASE = 2;
+export const SPATIAL_FEEDBACK_CLEAN_MS = 950;
+export const SPATIAL_FEEDBACK_MISS_MS = 1_450;
+export const TUMBLE_SAMPLE_TURNS = 4;
 
-export type SpatialMode = 'flash' | 'path';
-export type SpatialPhase = 'idle' | 'flash' | 'beat' | 'path' | 'done';
-export type SpatialRoundStage = 'show' | 'input' | 'feedback';
+export type TumbleDifficulty = 'easy' | 'medium' | 'hard';
+export const TUMBLE_DIFFICULTIES = {
+  easy: { id: 'easy', label: 'Easy', gridSize: 3, shapeCells: 3, openerCells: 2 },
+  medium: { id: 'medium', label: 'Medium', gridSize: 4, shapeCells: 4, openerCells: 4 },
+  hard: { id: 'hard', label: 'Hard', gridSize: 5, shapeCells: 5, openerCells: 5 },
+} as const;
 
-export interface SpatialRoundRecord {
-  mode: SpatialMode;
-  span: number;
-  correct: boolean;
-  msPerCell: number;
+export type TumbleTransform = 'cw90' | 'ccw90' | 'flipH' | 'flipV' | 'rot180';
+export const TUMBLE_COMMANDS: Record<TumbleTransform, string> = {
+  cw90: '↻ 90° CW',
+  ccw90: '↺ 90° CCW',
+  flipH: '⇄ Flip L↔R',
+  flipV: '⇅ Flip T↕B',
+  rot180: '↻ 180°',
+};
+const transforms = Object.keys(TUMBLE_COMMANDS) as TumbleTransform[];
+type Shape = readonly number[];
+
+export function transformTumbleCell(cell: number, n: number, transform: TumbleTransform): number {
+  const row = Math.floor(cell / n);
+  const col = cell % n;
+  const last = n - 1;
+  switch (transform) {
+    case 'cw90': return col * n + last - row;
+    case 'ccw90': return (last - col) * n + row;
+    case 'flipH': return row * n + last - col;
+    case 'flipV': return (last - row) * n + col;
+    case 'rot180': return (last - row) * n + last - col;
+  }
+}
+
+export function transformTumbleShape(shape: Shape, n: number, transform: TumbleTransform): Shape {
+  return shape.map(cell => transformTumbleCell(cell, n, transform)).sort((a, b) => a - b);
+}
+
+function moves(shape: Shape, n: number) {
+  return transforms.map(transform => ({
+    transform, targetShape: transformTumbleShape(shape, n, transform),
+  })).filter(({ targetShape }) => targetShape.some((cell, i) => cell !== shape[i]));
+}
+
+// One template per free polyomino. Reflections supply the opposing handedness.
+const templates = {
+  2: [['##']],
+  3: [['##', '#.']],
+  4: [['###', '#..'], ['.##', '##.'], ['###', '.#.']],
+  5: [
+    ['.##', '##.', '.#.'], ['####', '#...'], ['##..', '.###'],
+    ['##', '##', '#.'], ['####', '.#..'], ['##.', '.#.', '.##'],
+  ],
+};
+
+type CellCount = keyof typeof templates;
+
+// Enumerate a finite pool once per tier, avoiding retries and seed-dependent fallbacks.
+// Start against the top or left rim, then rotate and reflect the whole board.
+function placements(n: number, count: CellCount): Shape[] {
+  const unique = new Map<string, Shape>();
+  for (const rows of templates[count]) {
+    for (let r = 0; r <= n - rows.length; r++) {
+      for (let c = 0; c <= n - rows[0].length; c++) {
+        if (r && c) continue;
+        const base = rows.flatMap((row, y) => [...row].flatMap((mark, x) =>
+          mark === '#' ? [(r + y) * n + c + x] : []));
+        for (let shape of [base, transformTumbleShape(base, n, 'flipH')]) {
+          for (let i = 0; i < 4; i++) {
+            unique.set(shape.join(), shape);
+            shape = transformTumbleShape(shape, n, 'cw90');
+          }
+        }
+      }
+    }
+  }
+  return [...unique.values()].filter(shape =>
+    new Set(moves(shape, n).map(move => move.targetShape.join())).size >= 4);
+}
+
+const pools = new Map<string, Shape[]>();
+
+function drawShape(seed: number, n: number, count: CellCount) {
+  const key = `${n}:${count}`;
+  let pool = pools.get(key);
+  if (!pool) {
+    pool = placements(n, count);
+    pools.set(key, pool);
+  }
+  const random = drawDrillRandom(seed);
+  return { seed: random.seed, sourceShape: pool[Math.floor(random.draw * pool.length)] };
+}
+
+interface TumbleRecord {
+  blind: boolean;
+  clean: boolean;
+  encodeMs: number;
+  stampMs: number;
 }
 
 export interface SpatialGridState {
-  phase: SpatialPhase;
-  nextMode: SpatialMode;
-  stage: SpatialRoundStage;
+  phase: 'idle' | 'active' | 'done';
+  stage: 'encode' | 'stamp' | 'feedback';
   sample: boolean;
+  difficulty: TumbleDifficulty;
+  gridSize: number;
   seed: number;
   startedAtMs: number;
   elapsedMs: number;
   stageAtMs: number;
-  /** Target cell indices (0..8) for the current round. */
-  targets: readonly number[];
-  /** Cell indices entered by the user during 'input'. */
-  entered: readonly number[];
-  /** Wrong cell index tapped on a slip, if any. */
-  wrongCell: number | null;
-  span: number;
-  peakSpan: number;
-  speedLevel: number;
-  cellsCleared: number;
-  streak: number;
-  bestStreak: number;
-  phaseRounds: number;
-  lastCorrect: boolean | null;
-  records: readonly SpatialRoundRecord[];
+  encodeMs: number;
+  blind: boolean;
+  transform: TumbleTransform;
+  sourceShape: Shape;
+  targetShape: Shape;
+  entered: Shape;
+  correct: Shape;
+  missed: Shape;
+  extra: Shape;
+  cleanTurns: number;
+  blindChain: number;
+  peakBlindChain: number;
+  records: readonly TumbleRecord[];
 }
 
 export function createSpatialGridState(sample = false, seed?: number | Rng): SpatialGridState {
   return {
-    phase: 'idle',
-    nextMode: 'flash',
-    stage: 'show',
-    sample,
+    phase: 'idle', stage: 'encode', sample, difficulty: 'easy', gridSize: TUMBLE_DIFFICULTIES.easy.gridSize,
     seed: typeof seed === 'number' ? seed >>> 0 : createDrillSeed(seed),
-    startedAtMs: 0,
-    elapsedMs: 0,
-    stageAtMs: 0,
-    targets: [],
-    entered: [],
-    wrongCell: null,
-    span: 3,
-    peakSpan: 0,
-    speedLevel: 0,
-    cellsCleared: 0,
-    streak: 0,
-    bestStreak: 0,
-    phaseRounds: 0,
-    lastCorrect: null,
-    records: [],
+    startedAtMs: 0, elapsedMs: 0, stageAtMs: 0, encodeMs: 0,
+    blind: false, transform: 'cw90', sourceShape: [], targetShape: [],
+    entered: [], correct: [], missed: [], extra: [],
+    cleanTurns: 0, blindChain: 0, peakBlindChain: 0, records: [],
   };
 }
 
-function drawTargets(seed: number, span: number): { seed: number; targets: number[] } {
-  const pool = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-  let current = seed;
-  for (let i = pool.length - 1; i > 0; i--) {
-    const drawn = drawDrillRandom(current);
-    current = drawn.seed;
-    const j = Math.floor(drawn.draw * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  return { seed: current, targets: pool.slice(0, Math.min(9, Math.max(2, span))) };
+export function setTumbleDifficulty(state: SpatialGridState, difficulty: TumbleDifficulty): SpatialGridState {
+  if (state.phase !== 'idle') return state;
+  return { ...state, difficulty, gridSize: TUMBLE_DIFFICULTIES[difficulty].gridSize };
 }
 
-function startRound(state: SpatialGridState, mode: SpatialMode, span: number, now: number): SpatialGridState {
-  const { seed, targets } = drawTargets(state.seed, span);
+function nextTurn(state: SpatialGridState, now: number): SpatialGridState {
+  const blind = state.blindChain > 0;
+  const config = TUMBLE_DIFFICULTIES[state.difficulty];
+  // A clean chain always carries the exact solved shape, even for the Easy opener.
+  const { seed, sourceShape } = blind
+    ? { seed: state.seed, sourceShape: state.targetShape }
+    : drawShape(state.seed, state.gridSize, state.records.length ? config.shapeCells : config.openerCells);
+  // A changed command makes the next blind turn unambiguous, even after a quick skip.
+  const options = moves(sourceShape, state.gridSize).filter(move => !blind || move.transform !== state.transform);
+  const random = drawDrillRandom(seed);
   return {
-    ...state,
-    phase: mode,
-    stage: 'show',
-    seed,
-    span,
-    targets,
-    entered: [],
-    wrongCell: null,
-    lastCorrect: null,
-    stageAtMs: now,
+    ...state, phase: 'active', stage: blind ? 'stamp' : 'encode', stageAtMs: now,
+    seed: random.seed, blind, encodeMs: 0, sourceShape,
+    ...options[Math.floor(random.draw * options.length)],
+    entered: [], correct: [], missed: [], extra: [],
   };
 }
 
 export function startSpatialGrid(state: SpatialGridState, now: number): SpatialGridState {
   if (state.phase !== 'idle') return state;
-  return startRound({ ...state, startedAtMs: now, elapsedMs: 0, phaseRounds: 0 }, 'flash', 3, now);
+  return nextTurn({ ...state, startedAtMs: now }, now);
 }
 
-const pathStepMs = (speedLevel: number) => Math.max(260, SPATIAL_PATH_STEP_MS - speedLevel * 25);
-
-/** Total duration of the 'show' stage for the current round. */
-export function spatialShowDurationMs(state: Pick<SpatialGridState, 'phase' | 'targets' | 'speedLevel'>): number {
-  if (state.phase === 'flash') return SPATIAL_FLASH_SHOW_MS;
-  if (state.phase === 'path') return state.targets.length * pathStepMs(state.speedLevel);
-  return 0;
+function updateClock(state: SpatialGridState, now: number): SpatialGridState {
+  const elapsed = Math.max(state.elapsedMs, now - state.startedAtMs);
+  const elapsedMs = state.sample ? elapsed : Math.min(SPATIAL_TOTAL_MS, elapsed);
+  return elapsedMs === state.elapsedMs ? state : { ...state, elapsedMs };
 }
 
-/** Which cell indices are currently illuminated (for rendering the 3x3 grid). */
-export function spatialLitCells(state: SpatialGridState, now: number): {
-  cells: readonly number[];
-  pathIndex: number | null;
-} {
-  if (state.phase !== 'flash' && state.phase !== 'path') return { cells: [], pathIndex: null };
-  if (state.stage !== 'show') return { cells: [], pathIndex: null };
-  const age = Math.max(0, now - state.stageAtMs);
-  if (state.phase === 'flash') {
-    return { cells: age < SPATIAL_FLASH_SHOW_MS ? state.targets : [], pathIndex: null };
-  }
-  const stepMs = pathStepMs(state.speedLevel);
-  const step = Math.floor(age / stepMs);
-  if (step < 0 || step >= state.targets.length) return { cells: [], pathIndex: null };
-  const within = age - step * stepMs;
-  if (within >= stepMs - (SPATIAL_PATH_STEP_MS - SPATIAL_PATH_LIT_MS)) return { cells: [], pathIndex: step };
-  return { cells: [state.targets[step]], pathIndex: step };
+export function dropTumbleShutter(state: SpatialGridState, now: number): SpatialGridState {
+  if (state.phase !== 'active' || state.stage !== 'encode') return state;
+  return {
+    ...updateClock(state, now), stage: 'stamp', stageAtMs: now,
+    encodeMs: Math.max(0, now - state.stageAtMs),
+  };
 }
 
-function shouldEndMode(state: SpatialGridState): boolean {
-  if (state.sample) return state.phaseRounds >= SPATIAL_SAMPLE_ROUNDS_PER_PHASE;
-  if (state.phase === 'flash') return state.elapsedMs >= SPATIAL_FLASH_PHASE_MS;
-  if (state.phase === 'path') return state.elapsedMs >= SPATIAL_TOTAL_MS;
-  return false;
+export function toggleTumbleCell(state: SpatialGridState, cell: number, now: number): SpatialGridState {
+  if (state.phase !== 'active' || state.stage !== 'stamp') return state;
+  if (!Number.isInteger(cell) || cell < 0 || cell >= state.gridSize ** 2) return state;
+
+  const entered = state.entered.includes(cell)
+    ? state.entered.filter(value => value !== cell)
+    : [...state.entered, cell].sort((a, b) => a - b);
+  const next = { ...updateClock(state, now), entered };
+  if (entered.length < state.targetShape.length) return next;
+
+  const correct = entered.filter(value => state.targetShape.includes(value));
+  const extra = entered.filter(value => !state.targetShape.includes(value));
+  const missed = state.targetShape.filter(value => !entered.includes(value));
+  const clean = extra.length === 0;
+  const blindChain = clean ? state.blindChain + 1 : 0;
+  const record = {
+    blind: state.blind, clean, encodeMs: state.encodeMs, stampMs: Math.max(0, now - state.stageAtMs),
+  };
+  return {
+    ...next, stage: 'feedback', stageAtMs: now, correct, missed, extra,
+    cleanTurns: state.cleanTurns + Number(clean), blindChain,
+    peakBlindChain: Math.max(state.peakBlindChain, blindChain),
+    records: [...state.records, record],
+  };
 }
 
-export function startSpatialNextMode(state: SpatialGridState, now: number): SpatialGridState {
-  if (state.phase !== 'beat') return state;
-  return startRound(
-    { ...state, startedAtMs: now - state.elapsedMs, phaseRounds: 0, streak: 0 },
-    state.nextMode,
-    3,
-    now,
-  );
+// Only feedback can end the session. A late stamp still counts, with its full timing.
+function finishFeedback(state: SpatialGridState, now: number): SpatialGridState {
+  const done = state.sample ? state.records.length >= TUMBLE_SAMPLE_TURNS : state.elapsedMs >= SPATIAL_TOTAL_MS;
+  return done ? { ...state, phase: 'done' } : nextTurn(state, now);
+}
+
+export function advanceTumbleFeedback(state: SpatialGridState, now: number): SpatialGridState {
+  if (state.phase !== 'active' || state.stage !== 'feedback' || !state.blindChain) return state;
+  return finishFeedback(updateClock(state, now), now);
 }
 
 export function tickSpatialGrid(state: SpatialGridState, now: number): SpatialGridState {
-  if (state.phase === 'idle' || state.phase === 'beat' || state.phase === 'done') return state;
-  const mode: SpatialMode = state.phase;
-  const elapsed = Math.max(state.elapsedMs, now - state.startedAtMs);
-  const deadline = mode === 'flash' ? SPATIAL_FLASH_PHASE_MS : SPATIAL_TOTAL_MS;
-  const elapsedMs = state.sample ? elapsed : Math.min(deadline, elapsed);
-  const next = { ...state, elapsedMs };
-
-  const feedbackMs = next.lastCorrect ? SPATIAL_FEEDBACK_CLEAN_MS : SPATIAL_FEEDBACK_MISS_MS;
-  const feedbackPlaying = next.stage === 'feedback' && now - next.stageAtMs < feedbackMs;
-  if (feedbackPlaying) return next;
-  if (shouldEndMode(next)) {
-    if (mode === 'flash') {
-      return { ...next, phase: 'beat', nextMode: 'path', stage: 'show', targets: [], entered: [], wrongCell: null };
-    }
-    return { ...next, phase: 'done' };
-  }
-
-  if (next.stage === 'show') {
-    if (now - next.stageAtMs >= spatialShowDurationMs(next)) {
-      return { ...next, stage: 'input', stageAtMs: now };
-    }
-    return next;
-  }
-
-  if (next.stage === 'feedback') {
-    const maxSpan = mode === 'flash' ? 6 : 7;
-    let nextSpan = next.span;
-    if (next.lastCorrect) {
-      const stepUp = mode === 'path' || next.streak % 2 === 0;
-      if (stepUp) nextSpan = Math.min(maxSpan, next.span + 1);
-    } else {
-      nextSpan = Math.max(3, next.span - 1);
-    }
-    const speedLevel = nextSpan === 7 ? next.speedLevel + Number(next.span === 7) : 0;
-    return startRound({ ...next, speedLevel }, mode, nextSpan, now);
-  }
-
-  return next;
+  if (state.phase !== 'active') return state;
+  const next = updateClock(state, now);
+  if (next.stage !== 'feedback') return next;
+  const hold = next.blindChain ? SPATIAL_FEEDBACK_CLEAN_MS : SPATIAL_FEEDBACK_MISS_MS;
+  return now - next.stageAtMs >= hold ? finishFeedback(next, now) : next;
 }
 
-export function tapSpatialCell(state: SpatialGridState, cell: number, now: number): SpatialGridState {
-  const next = tickSpatialGrid(state, now);
-  if ((next.phase !== 'flash' && next.phase !== 'path') || next.stage !== 'input') return next;
-  if (!Number.isInteger(cell) || cell < 0 || cell > 8) return next;
+export function tumbleCellMark(state: SpatialGridState, cell: number) {
+  if (state.stage === 'encode') return state.sourceShape.includes(cell) ? 'source' : 'blank';
+  if (state.stage === 'stamp') return state.entered.includes(cell) ? 'stamp' : 'blank';
+  if (state.correct.includes(cell)) return 'correct';
+  if (state.missed.includes(cell)) return 'missed';
+  if (state.extra.includes(cell)) return 'extra';
+  return 'blank';
+}
 
-  // Ignore tapping an already-selected cell in flash mode so a double-tap never counts as a slip.
-  if (next.phase === 'flash' && next.entered.includes(cell)) return next;
-
-  const isCorrectTap = next.phase === 'flash'
-    ? next.targets.includes(cell)
-    : next.targets[next.entered.length] === cell;
-
-  if (!isCorrectTap) {
-    const record: SpatialRoundRecord = {
-      mode: next.phase,
-      span: next.span,
-      correct: false,
-      msPerCell: Math.max(100, Math.round((now - next.stageAtMs) / Math.max(1, next.entered.length + 1))),
-    };
-    return {
-      ...next,
-      stage: 'feedback',
-      stageAtMs: now,
-      wrongCell: cell,
-      streak: 0,
-      phaseRounds: next.phaseRounds + 1,
-      lastCorrect: false,
-      records: [...next.records, record],
-    };
+export function moveTumbleCursor(cell: number, n: number, key: 'left' | 'right' | 'up' | 'down' | 'home' | 'end') {
+  switch (key) {
+    case 'left': return cell % n > 0 ? cell - 1 : cell;
+    case 'right': return cell % n < n - 1 ? cell + 1 : cell;
+    case 'up': return cell >= n ? cell - n : cell;
+    case 'down': return cell < n * (n - 1) ? cell + n : cell;
+    case 'home': return 0;
+    case 'end': return n * n - 1;
   }
+}
 
-  const entered = [...next.entered, cell];
-  if (entered.length < next.targets.length) {
-    return { ...next, entered, cellsCleared: next.cellsCleared + 1 };
-  }
-
-  const streak = next.streak + 1;
-  const peakSpan = Math.max(next.peakSpan, next.span);
-  const record: SpatialRoundRecord = {
-    mode: next.phase,
-    span: next.span,
-    correct: true,
-    msPerCell: Math.max(80, Math.round((now - next.stageAtMs) / next.targets.length)),
-  };
-  return {
-    ...next,
-    entered,
-    cellsCleared: next.cellsCleared + 1,
-    stage: 'feedback',
-    stageAtMs: now,
-    streak,
-    bestStreak: Math.max(streak, next.bestStreak),
-    peakSpan,
-    phaseRounds: next.phaseRounds + 1,
-    lastCorrect: true,
-    records: [...next.records, record],
-  };
+function median(times: number[]) {
+  return times.length ? Math.round(percentile(times.sort((a, b) => a - b), 0.5)) : 0;
 }
 
 export function summarizeSpatialGrid(state: SpatialGridState): DrillSummary {
-  const cleared = state.records.filter((r) => r.correct);
-  const total = state.records.length;
-  const accuracy = total ? cleared.length / total : 0;
-  const speeds = cleared.map((r) => r.msPerCell).sort((a, b) => a - b);
-  const medianRecallMs = speeds.length ? Math.round(percentile(speeds, 0.5)) : 0;
-  const { peakSpan, cellsCleared } = state;
-  const parts = [
-    peakSpan > 0 ? `Peak span ${peakSpan}` : 'No clears yet',
-    `${cellsCleared} cells`,
-    total > 0 ? `${cleared.length}/${total} clean` : null,
-  ].filter(Boolean);
+  const { records, cleanTurns, peakBlindChain, gridSize } = state;
+  const totalTurns = records.length;
   return {
     drillId: 'spatial-grid',
+    tier: `${gridSize}x${gridSize}`,
     durationSec: Math.round(state.elapsedMs / 1000),
     earlyExit: state.phase !== 'done',
-    metricLabel: parts.join(' · '),
+    metricLabel: `${cleanTurns}/${totalTurns} clean · Peak blind chain ${peakBlindChain} · ${gridSize}×${gridSize}`,
     metrics: {
-      peakSpan,
-      cellsCleared,
-      roundsCleared: cleared.length,
-      roundsTotal: total,
-      accuracy,
-      medianRecallMs,
-      bestStreak: state.bestStreak,
+      cleanTurns, totalTurns, peakBlindChain, accuracy: totalTurns ? cleanTurns / totalTurns : 0,
+      medianEncodeMs: median(records.filter(r => !r.blind).map(r => r.encodeMs)),
+      medianStampMs: median(records.map(r => r.stampMs)),
+      gridSize, cellsCleared: cleanTurns * gridSize, peakSpan: peakBlindChain,
     },
   };
 }

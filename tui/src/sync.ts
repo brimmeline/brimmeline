@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import {
-  exportSessionsJson, importSessionsJson, isSessionRecord, loadLicense, loadPreferences, loadSessions,
-  saveLicense, savePreferences, type LicenseState, type StorageLike,
+  exportSessionsJson, importSessionsJson, isSavedSequence, isSessionRecord, loadLicense, loadPreferences, loadSessions,
+  mergeSavedSequences, saveLicense, savePreferences, type LicenseState, type StorageLike,
 } from './core.ts';
 
 export interface SyncOptions {
@@ -51,9 +51,13 @@ export async function syncNow(storage: StorageLike, opts: SyncOptions = {}) {
   const license = loadLicense(storage);
   if (!canSyncLicense(license)) return locked;
   const { key, activationId } = license;
-  const result = await post('/api/sync', { action: 'push', key, activationId, sessions: loadSessions(storage) }, opts);
+  const localPrefs = loadPreferences(storage);
+  const result = await post('/api/sync', {
+    action: 'push', key, activationId, sessions: loadSessions(storage),
+    ...(localPrefs.savedSequences?.length ? { savedSequences: localPrefs.savedSequences } : {}),
+  }, opts);
   if (!result.ok) return result;
-  const { sessions, revision, updatedAt } = result.data;
+  const { sessions, savedSequences, revision, updatedAt } = result.data;
   if (!Array.isArray(sessions) || !sessions.every(isSessionRecord)) return failure('Invalid sync response.');
   const current = loadLicense(storage);
   if (!canSyncLicense(current) || current.activationId !== activationId || current.key !== key) {
@@ -63,6 +67,13 @@ export async function syncNow(storage: StorageLike, opts: SyncOptions = {}) {
     // Merge against the latest disk state, including runs saved while awaiting the server.
     const before = loadSessions(storage).length;
     const total = importSessionsJson(storage, exportSessionsJson(sessions)).length;
+    if (Array.isArray(savedSequences) && savedSequences.every(isSavedSequence)) {
+      const latestPrefs = loadPreferences(storage);
+      savePreferences(storage, {
+        ...latestPrefs,
+        savedSequences: mergeSavedSequences(savedSequences, latestPrefs.savedSequences ?? []),
+      });
+    }
     return { ok: true as const, total, added: total - before, revision, updatedAt };
   } catch {
     return failure('Could not merge sessions. Check local storage.');

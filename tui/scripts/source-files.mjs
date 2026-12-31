@@ -4,6 +4,7 @@ import { join, relative, sep } from 'node:path';
 const sharedSources = new Set([
   'app/src/core/analytics.ts',
   'app/src/core/articles.ts',
+  'app/src/core/associatesBank.ts',
   'app/src/core/babbleBurst.ts',
   'app/src/core/catalog.ts',
   'app/src/core/chladniModes.ts',
@@ -19,6 +20,7 @@ const sharedSources = new Set([
   'app/src/core/quickConnections.ts',
   'app/src/core/readRetell.ts',
   'app/src/core/reading.ts',
+  'app/src/core/rhetoricBank.ts',
   'app/src/core/runningCount.ts',
   'app/src/core/sessionRunner.ts',
   'app/src/core/spatialGrid.ts',
