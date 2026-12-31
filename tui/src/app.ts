@@ -7,7 +7,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { BOLD, Canvas, DiffRenderer, TERM } from './ansi.ts';
-import { drawPlate, PlateSim } from './braillePlate.ts';
+import { drawPlate, PLATE_PARTICLES, PlateSim } from './braillePlate.ts';
+import { KITTY_PARTICLES, KittyPlateRenderer, type KittyPlateRect } from './kittyPlate.ts';
 import {
   appendSession, completeDrill, completeProbe, createRun, currentStage, finishEarly, loadLicense, loadPreferences, loadSessions,
   resolveTheme, savePreferences, toRecord,
@@ -45,6 +46,8 @@ export interface AppOptions extends SyncOptions {
   input: NodeJS.ReadStream;
   output: NodeJS.WriteStream;
   theme?: 'dark' | 'light';
+  /** Render the Chladni plate via Kitty Graphics Protocol when supported. */
+  kittyPlate?: boolean;
   /** Optional headless frame sink (used by the Rex non-terminal block worker). */
   onFrame?: (canvas: Canvas, meta: { bg: number; settled: boolean; screen: string }) => void;
 }
@@ -56,7 +59,7 @@ const PLATE_FRAME_MS = 33;
 export class App {
   readonly storage: FileStorage;
   readonly version: string;
-  readonly plate = new PlateSim({ seed: (Date.now() >>> 0) || 7 });
+  readonly plate: PlateSim;
   palette: Palette;
   prefs: UserPreferences;
   run: Run | null = null;
@@ -70,26 +73,34 @@ export class App {
   private readonly output: NodeJS.WriteStream;
   private readonly onFrame?: AppOptions['onFrame'];
   private readonly renderer = new DiffRenderer();
+  private readonly kitty: KittyPlateRenderer | null;
   private readonly launcher: LauncherScreen;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private immediate: ReturnType<typeof setImmediate> | null = null;
   private plateShown = false;
   private plateDrawnThisFrame = false;
+  private plateRect: KittyPlateRect | null = null;
   private plateClock: number | null = null;
   private running = false;
   private readonly onData = (data: Buffer | string) => this.handleInput(String(data));
   private readonly onResize = () => {
     this.renderer.invalidate();
+    this.kitty?.invalidate();
     this.requestFrame();
   };
 
-  constructor({ storage, version, input, output, theme, fetchImpl, onFrame }: AppOptions) {
+  constructor({ storage, version, input, output, theme, fetchImpl, onFrame, kittyPlate = false }: AppOptions) {
     this.syncOptions = { fetchImpl };
     this.storage = storage;
     this.version = version;
     this.input = input;
     this.output = output;
     this.onFrame = onFrame;
+    this.kitty = kittyPlate && !onFrame ? new KittyPlateRenderer() : null;
+    this.plate = new PlateSim({
+      seed: (Date.now() >>> 0) || 7,
+      count: this.kitty ? KITTY_PARTICLES : PLATE_PARTICLES,
+    });
     this.prefs = loadPreferences(storage);
     this.palette = paletteFor(theme ?? resolveTheme(this.prefs.theme, systemPrefersDark()));
     this.plate.setPreset(0);
@@ -130,7 +141,8 @@ export class App {
       if (this.input.isTTY) this.input.setRawMode(false);
       this.input.pause();
       if (this.input !== process.stdin) this.input.destroy();
-      this.output.write(TERM.reset + TERM.wrapOn + TERM.showCursor + TERM.altScreenOff);
+      const cleared = this.kitty?.clear() ?? '';
+      this.output.write(cleared + TERM.reset + TERM.wrapOn + TERM.showCursor + TERM.altScreenOff);
     }
   }
 
@@ -165,6 +177,10 @@ export class App {
   /** Screens call this to place the live plate; the app keeps it simulating while visible. */
   drawPlate(c: Canvas, x: number, y: number, cols: number, rows: number): void {
     this.plateDrawnThisFrame = true;
+    if (this.kitty) {
+      this.plateRect = { x, y, cols, rows };
+      return;
+    }
     drawPlate(c, this.plate, x, y, cols, rows, this.palette);
   }
 
@@ -186,6 +202,7 @@ export class App {
     const p = this.palette;
     const c = new Canvas(this.width, this.height, p.bg, p.ink);
     this.plateDrawnThisFrame = false;
+    this.plateRect = null;
     if (c.width < MIN_W || c.height < MIN_H) {
       c.center(0, c.width, Math.floor(c.height / 2) - 1, 'Brimmeline needs a little more room.', { fg: p.ink, attr: BOLD });
       c.center(0, c.width, Math.floor(c.height / 2) + 1, `${MIN_W}×${MIN_H} or larger · now ${c.width}×${c.height}`, { fg: p.muted });
@@ -197,7 +214,21 @@ export class App {
       this.onFrame(c, { bg: p.bg, settled: this.plate.settled, screen: this.screen.constructor.name });
     } else {
       const out = this.renderer.frame(c);
-      if (out) this.output.write(out);
+      if (this.kitty) {
+        if (!this.plateRect) {
+          const cleared = this.kitty.clear();
+          const combined = cleared + out;
+          if (combined) this.output.write(combined);
+        } else {
+          const fullRepaint = out.includes(TERM.clear);
+          if (fullRepaint) this.kitty.invalidate();
+          const img = this.kitty.frame(this.plate, this.plateRect, p, fullRepaint);
+          const combined = out + img;
+          if (combined) this.output.write(combined);
+        }
+      } else if (out) {
+        this.output.write(out);
+      }
     }
     this.schedule(now);
   }

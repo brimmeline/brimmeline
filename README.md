@@ -3,10 +3,11 @@
 A cognitive warm-up tool for the terminal, built as a local-first companion to
 [brimmeline.com](https://brimmeline.com). It ships nine exercises (including full-passage
 Nº 09: DICTION via `brimmeline --read FILE` or stdin), six routines, custom
-sequences, compact session history, optional before-and-after reaction time, and a live
-Braille Chladni plate. It runs offline by default with zero third-party runtime dependencies,
-exchanges v2 session backups with the web app, and supports optional opt-in cross-device
-session sync with a Brimmeline Polar lifetime key.
+sequences, compact session history, optional before-and-after reaction time, a native
+[Rex](#rex) integration, and a live Chladni plate (Kitty Graphics in Rex, Kitty, Ghostty,
+and WezTerm; Unicode Braille everywhere else). It runs offline by default with zero
+third-party runtime dependencies, exchanges v2 session backups with the web app, and
+supports optional opt-in cross-device session sync with a Brimmeline Polar lifetime key.
 
 ## Install
 
@@ -25,9 +26,39 @@ npx brimmeline
 npm install -g brimmeline
 ```
 
+## Rex
+
+Brimmeline integrates directly with [Rex](https://www.superlogical.com/rex) via
+[tui/rex/brimmeline.lua](tui/rex/brimmeline.lua) and automatically renders a high-DPI
+**Kitty Graphics Chladni plate** inside Rex panes on macOS and iOS.
+
+1. Install `brimmeline` above, then write the Rex Lua module:
+
+   ```sh
+   mkdir -p ~/.config/rex
+   brimmeline --rex-init > ~/.config/rex/brimmeline.lua
+   ```
+
+2. Add one line to `~/.config/rex/init.lua` and run `rex config reload`:
+
+   ```lua
+   require("brimmeline").setup()
+   ```
+
+What it adds:
+- **Floating warm-up popup (`ctrl+space>b`):** Toggle Brimmeline in a centered floating Rex
+  layer over your workspace; quitting closes the popup automatically.
+- **Command Palette actions:** Launch any of the six routines (`Rº 01 Find My Words` through
+  `Rº 06 Before a Call`) or the standalone **Zen Chladni Plate** directly.
+- **Read selected file in Diction:** Open the file selected in a Rex file browser straight
+  into `Nº 09: DICTION` beside your current pane.
+
+See [tui/README.md#rex](tui/README.md#rex) for configuration options (`key`, `bounds`,
+`theme`, `kitty_plate`, `split_diction`).
+
 ## Or run a release ZIP directly
 
-Download `brimmeline-cli-v0.5.3.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
+Download `brimmeline-cli-v0.7.0.zip` (or the latest release) from GitHub Releases, unzip it, and run with **Node.js 24+**:
 
 ```sh
 node brimmeline.mjs

@@ -54,6 +54,11 @@ To put `brimmeline` on your `PATH`, symlink the built file, e.g.
 | --- | --- |
 | `brimmeline --version` | Print the version |
 | `brimmeline --help` | Usage and keys |
+| `brimmeline --routine ID` | Jump straight into a routine (`1`–`6` or `find-words`, `wake-up`, `settle-down`, `hold-thought`, `clear-the-fog`, `before-a-call`) |
+| `brimmeline --exercise ID` | Jump straight into an exercise (`1`–`9` or `arithmetic`, `association`, `rotation`, `breath`, `synthesis`, `fluency`, `rhetoric`, `vigilance`, `diction`) |
+| `brimmeline --zen` | Open straight into the interactive Chladni plate |
+| `brimmeline --read FILE` | Read a UTF-8 text or Markdown file in `Nº 09: DICTION` |
+| `brimmeline --rex-init` | Print the self-contained [Rex](#rex) Lua module (`brimmeline.lua`) |
 | `brimmeline --plate-demo [=0..4 \| scatter \| n,m]` | Settle a plate off-screen, print it as Braille with stats, and exit (good CI smoke test; colour only on a TTY) |
 | `brimmeline --export > backup.json` | Write every session as a web-app–compatible v2 backup |
 | `brimmeline --import backup.json` | Merge a backup exported from the web app (by session id) |
@@ -63,7 +68,57 @@ To put `brimmeline` on your `PATH`, symlink the built file, e.g.
 | `brimmeline --deactivate` | Release the Polar device slot and disable sync |
 | `--data-dir DIR` | Use another data directory |
 | `--light` / `--dark` | Start in Daylight or Night |
+| `--kitty-plate` / `--no-kitty-plate` | Force Kitty Graphics plate rendering or Unicode Braille fallback (auto-detected in Rex, Kitty, Ghostty, WezTerm) |
 | `--no-color` / `NO_COLOR=1` | Plain plate demo output |
+
+## Rex
+
+Brimmeline ships with a native [Rex](https://www.superlogical.com/rex) integration (`tui/rex/brimmeline.lua`)
+and automatically renders a high-DPI **Kitty Graphics Chladni plate** inside Rex panes on macOS and iOS
+(with automatic Unicode Braille fallback in other terminals).
+
+### Setup
+
+1. Install `brimmeline` with Homebrew or npm (above), then generate the Rex Lua module:
+
+   ```sh
+   mkdir -p ~/.config/rex
+   brimmeline --rex-init > ~/.config/rex/brimmeline.lua
+   ```
+
+2. Load it in `~/.config/rex/init.lua`:
+
+   ```lua
+   require("brimmeline").setup()
+   ```
+
+3. Reload Rex:
+
+   ```sh
+   rex config reload
+   ```
+
+### What it adds to Rex
+
+- **Floating warm-up toggle (`ctrl+space>b`):** Opens Brimmeline in a centered floating Rex pane over
+  your workspace and toggles/minimizes it on repeat presses. Quitting Brimmeline closes the popup automatically.
+- **Command Palette actions for all 6 routines + Zen plate:** `Brimmeline: Rº 01 Find My Words` through
+  `Rº 06 Before a Call`, plus `Brimmeline: Zen Chladni Plate`.
+- **Read selected file in Diction (`Brimmeline: Read Selected File in Diction`):** Opens the text or
+  Markdown file selected in a Rex file browser directly in `Nº 09: DICTION` beside your current pane.
+
+### Options
+
+```lua
+require("brimmeline").setup({
+  bin = "brimmeline",                 -- binary path if not on login PATH
+  key = "ctrl+space>b",               -- set to false to disable the default shortcut
+  bounds = { 0.08, 0.08, 0.84, 0.84 },-- floating pane { x, y, width, height }
+  theme = nil,                        -- "dark", "light", or nil (saved Brimmeline preference)
+  kitty_plate = true,                 -- false to force Unicode Braille instead of Kitty graphics
+  split_diction = true,               -- open selected file in a right split (false = floating)
+})
+```
 
 ## Keys
 

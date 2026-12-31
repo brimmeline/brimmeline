@@ -13,6 +13,8 @@ import { drawPlate, PlateSim, SETTLE_MS } from './braillePlate.ts';
 import { createCustomArticle, parsePastedNewsletter, type ReadingArticle } from './core.ts';
 import { exportSessionsJson, loadLicense, loadPreferences, importSessionsJson, loadSessions, SESSIONS_STORAGE_KEY } from './core.ts';
 import { defaultDataDir, FileStorage } from './storage.ts';
+import { supportsKittyGraphics } from './kittyPlate.ts';
+import { REX_LUA_MODULE, resolveExerciseArg, resolveRoutineArg } from './rexIntegration.ts';
 import { runRexWorker } from './rexWorker.ts';
 import { activateLicense, canSyncLicense, deactivateLicense, maskedKey, sessionCount, syncNow } from './sync.ts';
 import { DAYLIGHT, NIGHT } from './theme.ts';
@@ -23,8 +25,12 @@ const HELP = `brimmeline ${VERSION} · a short warm-up for words, numbers and at
 
 Usage
   brimmeline                 open the launcher (needs an interactive terminal)
+  brimmeline --routine ID    start a routine directly (1-6 or id, e.g. wake-up)
+  brimmeline --exercise ID   start an exercise directly (1-9 or name, e.g. arithmetic)
+  brimmeline --zen           open straight into the interactive Chladni plate
   brimmeline --read FILE     start Nº 09: DICTION with a text or Markdown file
   brimmeline --read -        read UTF-8 text from stdin, then use /dev/tty for keys
+  brimmeline --rex-init      print the Rex Lua module (~/.config/rex/brimmeline.lua)
   brimmeline --plate-demo    print a settled Braille Chladni plate and exit
              [=0..4|scatter|n,m]   choose a preset, scatter, or a custom (n, m) mode
   brimmeline --export        print all sessions as a v2 backup JSON (web-app compatible)
@@ -40,6 +46,8 @@ Options
   --data-dir DIR             where sessions, preferences and license live
                              (default: $BRIMMELINE_HOME, $XDG_CONFIG_HOME/brimmeline or ~/.config/brimmeline)
   --light / --dark           start in Daylight or Night (T toggles at any time)
+  --kitty-plate              render the Chladni plate with Kitty graphics (auto in Rex/Kitty/Ghostty)
+  --no-kitty-plate           force Unicode Braille plate rendering
   --no-color                 plate demo without ANSI colour (also NO_COLOR=1)
 
 Launcher keys
@@ -66,6 +74,11 @@ interface Args {
   plateDemo: string | null;
   exportJson: boolean;
   readFile?: string;
+  routine?: string;
+  exercise?: string;
+  zen: boolean;
+  rexInit: boolean;
+  kittyPlate: boolean | undefined;
   importFile: string | null;
   dataDir: string | null;
   theme: 'dark' | 'light' | undefined;
@@ -77,7 +90,8 @@ interface Args {
 
 export function parseArgs(argv: readonly string[]): Args {
   const args: Args = {
-    help: false, version: false, plateDemo: null, exportJson: false, importFile: null, dataDir: null, theme: undefined,
+    help: false, version: false, plateDemo: null, exportJson: false, zen: false, rexInit: false,
+    kittyPlate: undefined, importFile: null, dataDir: null, theme: undefined,
     color: !process.env.NO_COLOR, rexBlock: false, cols: 80, rows: 24,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -105,6 +119,22 @@ export function parseArgs(argv: readonly string[]): Args {
         args.readFile = file;
         break;
       }
+      case '--routine': {
+        const id = inline ?? argv[++i];
+        if (!id || (!inline && id.startsWith('-'))) throw new Error('--routine requires an ID (1-6 or routine name).');
+        args.routine = id;
+        break;
+      }
+      case '--exercise': {
+        const id = inline ?? argv[++i];
+        if (!id || (!inline && id.startsWith('-'))) throw new Error('--exercise requires an ID (1-9 or exercise name).');
+        args.exercise = id;
+        break;
+      }
+      case '--zen': args.zen = true; break;
+      case '--rex-init': args.rexInit = true; break;
+      case '--kitty-plate': args.kittyPlate = true; break;
+      case '--no-kitty-plate': args.kittyPlate = false; break;
       case '--export': args.exportJson = true; break;
       case '--import': args.importFile = inline ?? argv[++i] ?? null; break;
       case '--data-dir': args.dataDir = inline ?? argv[++i] ?? null; break;
@@ -209,6 +239,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }
   if (args.help) return void process.stdout.write(HELP + '\n');
   if (args.version) return void process.stdout.write(VERSION + '\n');
+  if (args.rexInit) return void process.stdout.write(REX_LUA_MODULE);
   if (args.plateDemo !== null) {
     try {
       process.stdout.write(plateDemo(args.plateDemo, args.color && Boolean(process.stdout.isTTY), args.theme ?? 'dark') + '\n');
@@ -238,6 +269,17 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     return;
   }
 
+  let startRoutine: ReturnType<typeof resolveRoutineArg> | undefined;
+  let startExercise: ReturnType<typeof resolveExerciseArg> | undefined;
+  try {
+    if (args.routine) startRoutine = resolveRoutineArg(args.routine);
+    if (args.exercise) startExercise = resolveExerciseArg(args.exercise);
+  } catch (error) {
+    process.stderr.write(`${(error as Error).message}\n`);
+    process.exitCode = 2;
+    return;
+  }
+
   let input: NodeJS.ReadStream = process.stdin;
   let article: ReadingArticle | undefined;
   if (args.readFile) {
@@ -256,7 +298,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     return;
   }
 
-  const app = new App({ storage, version: VERSION, input, output: process.stdout, theme: args.theme });
+  const kittyPlate = args.kittyPlate ?? supportsKittyGraphics();
+  const app = new App({ storage, version: VERSION, input, output: process.stdout, theme: args.theme, kittyPlate });
   const bail = (code: number, error?: unknown) => {
     app.stop();
     if (error) process.stderr.write(`brimmeline: ${(error as Error)?.stack ?? String(error)}\n`);
@@ -269,6 +312,9 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   process.on('unhandledRejection', (error) => bail(1, error));
   process.on('exit', () => app.stop());
   if (article) app.startRun(['reading'], article);
+  else if (startRoutine) app.startRun(startRoutine);
+  else if (startExercise) app.startRun([startExercise]);
+  else if (args.zen) app.openZen();
   app.start();
 }
 

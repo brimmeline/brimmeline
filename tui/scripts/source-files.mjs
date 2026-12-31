@@ -35,6 +35,7 @@ const sourceFiles = [
   'tui/LICENSE',
   'tui/READING_CREDITS.md',
   'tui/README.md',
+  'tui/rex/brimmeline.lua',
   'tui/data/glove-dat.bin',
   'tui/package.json',
   'tui/package-lock.json',

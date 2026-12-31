@@ -1,6 +1,6 @@
 {
   "name": "brimmeline",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Cognitive warm-up tool for the terminal: nine short exercises, six routines, optional before-and-after reaction time, and a live Braille Chladni plate with zero runtime dependencies.",
   "homepage": "https://brimmeline.com",
   "repository": {
@@ -23,7 +23,7 @@
   ],
   "type": "module",
   "bin": {
-    "brimmeline": "./dist/brimmeline.mjs"
+    "brimmeline": "dist/brimmeline.mjs"
   },
   "files": [
     "CONTENT_SOURCES.md",
@@ -31,7 +31,8 @@
     "READING_CREDITS.md",
     "README.md",
     "dist/brimmeline.mjs",
-    "dist/glove-dat.bin"
+    "dist/glove-dat.bin",
+    "rex/brimmeline.lua"
   ],
   "engines": {
     "node": ">=24"
