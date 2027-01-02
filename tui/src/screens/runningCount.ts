@@ -6,22 +6,15 @@ import {
   summarizeRunningCount, tickRunningCount,
 } from '../core.ts';
 import { bindingIndex, isChar, navigationKey, type Key } from '../input.ts';
-import { bigText, bigTextWidth, clock, type Hint, type Rect } from '../ui.ts';
-import { DrillScreen, RepeatFilter } from './drillBase.ts';
+import { BRAILLE_TEXT_HEIGHT, brailleTextWidth, drawBrailleText } from '../plateGlyphs.ts';
+import { booktabsMidrule, booktabsBottomrule, clock, type FlowBlock, type Hint, phiCard, type Rect } from '../ui.ts';
+import { drillFlow, DrillScreen, RepeatFilter, stageTop } from './drillBase.ts';
 
 const PACES = Object.values(COUNT_PACES);
-
-// Match the five-row numeral font in ui.ts. Each row is centered independently.
-const GLYPHS: Record<string, string[]> = {
-  '▲': ['█', '███', '█████', '███████', '█████████'],
-  '▼': ['█████████', '███████', '█████', '███', '█'],
-  '◆': ['█', '█████', '█████████', '█████', '█'],
-  '·': ['', '', '██', '', ''],
-  A: ['███', '█   █', '█████', '█   █', '█   █'],
-  J: ['█████', '    █', '    █', '█   █', '███'],
-  Q: ['█████', '█   █', '█   █', '█  ██', '██████'],
-  K: ['█   █', '█  █ ', '███  ', '█  █ ', '█   █'],
-};
+/** Status, target, rule, stimulus, legend. The rule keeps its row at every level, so the stimulus never moves. */
+const STAGE: readonly FlowBlock[] = [
+  { h: 1 }, { h: 1, gap: 2 }, { h: 1 }, { h: BRAILLE_TEXT_HEIGHT, gap: 3 }, { h: 1, gap: 3 },
+];
 
 export class RunningCountDrill extends DrillScreen {
   readonly drillId = 'running-count' as const;
@@ -43,6 +36,10 @@ export class RunningCountDrill extends DrillScreen {
   frameDelay(now: number): number | null {
     const due = nextCountUpdate(this.state);
     return due === null ? null : Math.max(1, due - now);
+  }
+
+  protected progressFraction(): number | undefined {
+    return this.state.phase === 'idle' ? undefined : Math.min(1, this.state.elapsedMs / RUNNING_COUNT_MS);
   }
 
   status(): string {
@@ -93,61 +90,78 @@ export class RunningCountDrill extends DrillScreen {
 
   body(c: Canvas, area: Rect, now: number): void {
     const { x, w } = area;
-    const y = area.y + Math.floor((area.h - 12) / 2);
     const p = this.app.palette;
     const s = this.state;
     const cards = s.skin === 'cards';
-    const line = (row: number, text: string, fg = p.body, attr = 0) =>
-      c.center(x, w, y + row, text, { fg, attr });
+    const top = stageTop(c, STAGE);
+    const heading = { fg: p.accent, attr: BOLD };
+    const strong = { fg: p.ink, attr: BOLD };
+    const status = `${cards ? 'Hi-Lo cards' : 'Symbols'} · ${COUNT_PACES[s.pace].label} · L${s.level} · ${s.exactStops}/${s.stopsTotal} landed`;
 
     if (this.finished()) {
-      line(3, 'VIGILANCE', p.accent, BOLD);
-      line(5, summarizeRunningCount(s).metricLabel, p.ink, BOLD);
-      line(7, `${s.flipsSeen} flashes  ·  ${s.missedCrossings} missed crossings`, p.muted);
-      return;
+      return phiCard(c, area, [
+        { text: 'Nº 08: VIGILANCE complete', style: heading },
+        { text: summarizeRunningCount(s).metricLabel, style: strong, gap: 2 },
+        { text: `${s.flipsSeen} flashes  ·  ${s.missedCrossings} missed crossings`, style: { fg: p.muted }, gap: 1 },
+      ], top);
     }
 
-    line(0, `${cards ? 'Hi-Lo cards' : 'Symbols'} · ${COUNT_PACES[s.pace].label} · L${s.level} · ${s.exactStops}/${s.stopsTotal} landed`);
     const run = s.run;
     if (s.phase === 'idle' || !run) {
-      line(2, 'VIGILANCE', p.accent, BOLD);
       const speeds = PACES.map((opt, i) => {
         const tag = `${i + 1} ${opt.label} ${(opt.ms[0] / 1000).toFixed(1)}s`;
-        return opt.id === s.pace ? `[${tag}]` : ` ${tag} `;
+        return opt.id === s.pace ? `[${tag}]` : tag;
       });
-      line(4, speeds.join(' '), p.ink, BOLD);
-      line(6, cards ? 'Hi-Lo cards: 2–6 = +1 · 7–9 = 0 · 10/J/Q/K/A = −1' : 'Count from zero: ▲ = +1 · ▼ = −1 · dot = 0');
-      line(7, 'Press Space the exact instant your total hits the target.');
-      line(9, 'Space to begin · C switches Symbols / Hi-Lo cards', p.accent);
-    } else if (s.phase === 'review') {
-      line(2, countVerdict(s), s.outcome === 'landed' ? p.good : p.danger, BOLD);
-      line(3, `Target ${countTarget(run.sequence[run.crossingIndex].activeTarget)}`);
-      const tape = countReviewTape(s).map(({ label, runningTotal }, i) => {
-        const tick = `${label}${cards ? '·' : ''}${countSigned(runningTotal)}`;
-        const marked = i === run.crossingIndex ? `[${tick}]` : tick;
-        return s.outcome !== 'missed' && i === s.tape.length - 1 ? `>${marked}<` : marked;
-      });
-      wrap(tape.join(' '), w).forEach((row, i) => line(5 + i, row, p.ink, BOLD));
-      line(8, s.outcome === 'missed' ? '[ ] target reached' : '[ ] target reached    > < your stop', p.muted);
-      line(10, 'Space for next', p.accent);
-      return;
-    } else {
-      line(2, `STOP AT ${countTarget(run.target)}`, p.ink, BOLD);
-      if (run.rule) {
-        line(3, s.phase === 'brief'
-          ? `IF ${run.rule.label} APPEARS → TARGET BECOMES ${countTarget(run.rule.target)}`
-          : 'Remember the rule', p.accent);
-      }
-      if (s.phase === 'brief') {
-        line(6, 'Start from zero', p.body);
-        line(8, 'Space to start counting', p.accent, BOLD);
-      } else if (!isCountFlipBlank(s, now)) {
-        const label = s.tape.at(-1)!.label;
-        const glyph = GLYPHS[label];
-        if (glyph) glyph.forEach((row, i) => line(5 + i, row, p.accent, BOLD));
-        else bigText(c, x + Math.floor((w - bigTextWidth(label)) / 2), y + 5, label, p.accent);
-      }
+      return phiCard(c, area, [
+        { text: status, style: { fg: p.muted } },
+        { text: 'Nº 08: VIGILANCE', style: heading, gap: 2 },
+        { text: speeds.join('   '), style: strong, gap: 2 },
+        { text: cards ? 'Hi-Lo cards: 2–6 = +1 · 7–9 = 0 · 10/J/Q/K/A = −1' : 'Count from zero: ▲ = +1 · ▼ = −1 · ● = 0', style: { fg: p.body }, gap: 2 },
+        { text: 'Press Space the exact instant your total hits the target.', style: { fg: p.body } },
+        { text: 'Space to begin · C switches Symbols / Hi-Lo cards', style: heading, gap: 3 },
+      ], top);
     }
-    line(11, cards ? '2–6 +1    7–9 0    10/J/Q/K/A −1' : '▲ +1    ▼ −1    dot 0' + (run?.rule ? '    ◆ 0' : ''), p.muted);
+    if (s.phase === 'review') return this.drawReview(c, area, top, status);
+
+    const [statusY, targetY, ruleY, stimulusY, legendY] = drillFlow(area, top, STAGE);
+    c.center(x, w, statusY, status, { fg: p.muted });
+    c.center(x, w, targetY, `STOP AT ${countTarget(run.target)}`, strong);
+    if (run.rule) {
+      c.center(x, w, ruleY, s.phase === 'brief'
+        ? `IF ${run.rule.label} APPEARS → TARGET BECOMES ${countTarget(run.rule.target)}`
+        : 'Remember the rule', { fg: p.accent });
+    }
+    if (s.phase === 'brief') {
+      c.center(x, w, stimulusY, 'Start from zero', { fg: p.body });
+      c.center(x, w, stimulusY + 2, 'Space to start counting', heading);
+    } else if (!isCountFlipBlank(s, now)) {
+      const { label } = s.tape.at(-1)!;
+      drawBrailleText(c, x + Math.round((w - brailleTextWidth(label)) / 2), stimulusY, label, p.accent);
+    }
+    c.center(x, w, legendY, cards ? '2–6 +1    7–9 0    10/J/Q/K/A −1' : `▲ +1    ▼ −1    ● 0${run.rule ? '    ◆ 0' : ''}`, { fg: p.muted });
+  }
+
+  private drawReview(c: Canvas, area: Rect, top: number, status: string): void {
+    const { x, w } = area;
+    const p = this.app.palette;
+    const s = this.state;
+    const run = s.run!;
+    const tape = countReviewTape(s).map(({ label, runningTotal }, i) => {
+      const tick = `${label === '·' ? '●' : label}${s.skin === 'cards' ? '·' : ''}${countSigned(runningTotal)}`;
+      const marked = i === run.crossingIndex ? `[${tick}]` : tick;
+      return s.outcome !== 'missed' && i === s.tape.length - 1 ? `>${marked}<` : marked;
+    });
+    const rows = wrap(tape.join(' '), w);
+    const [statusY, verdictY, targetY, tapeY, keyY, nextY] = drillFlow(area, top, [
+      { h: 1 }, { h: 1, gap: 2 }, { h: 1 }, { h: rows.length + 2, gap: 2 }, { h: 1, gap: 1 }, { h: 1, gap: 2 },
+    ]);
+    c.center(x, w, statusY, status, { fg: p.muted });
+    c.center(x, w, verdictY, countVerdict(s), { fg: s.outcome === 'landed' ? p.good : p.danger, attr: BOLD });
+    c.center(x, w, targetY, `Target ${countTarget(run.sequence[run.crossingIndex].activeTarget)}`, { fg: p.body });
+    booktabsMidrule(c, x, tapeY, w, p);
+    rows.forEach((row, i) => c.center(x, w, tapeY + 1 + i, row, { fg: p.ink, attr: BOLD }));
+    booktabsBottomrule(c, x, tapeY + 1 + rows.length, w, p);
+    c.center(x, w, keyY, s.outcome === 'missed' ? '[ ] target reached' : '[ ] target reached    > < your stop', { fg: p.muted });
+    c.center(x, w, nextY, 'Space for next', { fg: p.accent, attr: BOLD });
   }
 }

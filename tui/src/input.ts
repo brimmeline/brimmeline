@@ -1,11 +1,12 @@
-/** Raw-mode stdin byte stream → key events. */
+/** Raw-mode stdin byte stream → key events (with bracketed paste & focus events). */
 
 export interface Key {
-  /** 'char' for printable text, otherwise a named key. */
+  /** 'char' for printable text, 'paste' for bracketed paste, 'focus'/'blur' for terminal focus. */
   name:
     | 'char' | 'enter' | 'tab' | 'backtab' | 'backspace' | 'delete' | 'escape'
-    | 'up' | 'down' | 'left' | 'right' | 'home' | 'end' | 'pageup' | 'pagedown' | 'unknown';
-  /** The printable character for 'char', or the letter for ctrl combinations. */
+    | 'up' | 'down' | 'left' | 'right' | 'home' | 'end' | 'pageup' | 'pagedown'
+    | 'paste' | 'focus' | 'blur' | 'unknown';
+  /** The printable character for 'char', pasted string for 'paste', or letter for ctrl combos. */
   ch: string;
   ctrl: boolean;
   alt: boolean;
@@ -15,14 +16,41 @@ const key = (name: Key['name'], ch = '', ctrl = false, alt = false): Key => ({ n
 
 const CSI_FINAL: Record<string, Key['name']> = {
   A: 'up', B: 'down', C: 'right', D: 'left', H: 'home', F: 'end', Z: 'backtab',
+  I: 'focus', O: 'blur',
 };
 const CSI_TILDE: Record<string, Key['name']> = {
   '1': 'home', '3': 'delete', '4': 'end', '5': 'pageup', '6': 'pagedown', '7': 'home', '8': 'end',
 };
 
+const PASTE_START = '\x1b[200~';
+const PASTE_END = '\x1b[201~';
+
 export function parseKeys(data: string): Key[] {
   const keys: Key[] = [];
-  const chars = [...data];
+  // Handle bracketed paste envelopes cleanly before character parsing so pasted
+  // text never executes arbitrary shortcuts on non-text screens.
+  let pos = 0;
+  while (pos < data.length) {
+    const startIdx = data.indexOf(PASTE_START, pos);
+    if (startIdx === -1) {
+      parseChunk(data.slice(pos), keys);
+      break;
+    }
+    if (startIdx > pos) parseChunk(data.slice(pos, startIdx), keys);
+    const bodyStart = startIdx + PASTE_START.length;
+    const endIdx = data.indexOf(PASTE_END, bodyStart);
+    if (endIdx === -1) {
+      keys.push(key('paste', data.slice(bodyStart)));
+      break;
+    }
+    keys.push(key('paste', data.slice(bodyStart, endIdx)));
+    pos = endIdx + PASTE_END.length;
+  }
+  return keys;
+}
+
+function parseChunk(chunk: string, keys: Key[]): void {
+  const chars = [...chunk];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
     if (c === '\x1b') {
@@ -32,7 +60,6 @@ export function parseKeys(data: string): Key[] {
         continue;
       }
       if (next === '[' || next === 'O') {
-        // CSI / SS3: parameters then a final byte in @..~
         let j = i + 2;
         let params = '';
         while (j < chars.length && !/[@-~]/u.test(chars[j])) params += chars[j++];
@@ -47,7 +74,6 @@ export function parseKeys(data: string): Key[] {
         keys.push(key('escape'));
         continue;
       }
-      // Alt + key
       i++;
       keys.push(key(next === '\x7f' ? 'backspace' : 'char', next, false, true));
       continue;
@@ -59,7 +85,6 @@ export function parseKeys(data: string): Key[] {
     else if (c < ' ') keys.push(key('char', String.fromCharCode(c.charCodeAt(0) + 96), true));
     else keys.push(key('char', c));
   }
-  return keys;
 }
 
 export const isChar = (k: Key, ...chars: string[]): boolean =>

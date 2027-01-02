@@ -1,13 +1,21 @@
-import { BOLD, type Canvas, textWidth, truncate, wrap } from '../ansi.ts';
+import { CHLADNI_MODES } from '../../../app/src/core/chladniModes.ts';
+import { BOLD, type Canvas, textWidth, truncate } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
+import { PlateSim } from '../braillePlate.ts';
 import {
-  resolveKeybindings,
   buildDumbbellSeries, computeExercisePerformance, describeRunPlan, DRILLS, evaluateMeasuredPair, formatTierLabel,
-  resolveDrillTier, SESSIONS_STORAGE_KEY, toRecord, tooShortForMeasure,
+  resolveDrillTier, resolveKeybindings, SESSIONS_STORAGE_KEY, toRecord, tooShortForMeasure,
   type Run, type SessionRecord,
 } from '../core.ts';
-import { navigationKey, isChar, type Key } from '../input.ts';
-import { dumbbell, type DumbbellRow, exerciseSequence, footer, header, type Hint, keycap, secondsLabel, section } from '../ui.ts';
+import { isChar, navigationKey, type Key } from '../input.ts';
+import {
+  drawBrailleText, drawSeal, drawUpgradedDumbbell, LADDER_ROMAN, ladderPresetForCount,
+  PLATE_STYLE_LABELS, renderSeal, seedForSequence,
+} from '../plateGlyphs.ts';
+import {
+  booktabsBottomrule, booktabsMidrule, clock, exerciseSequence, folioBounds, folioFooter, type Hint, phiOffset, secondsLabel,
+} from '../ui.ts';
+import { PARTIAL_SEAL, shellHeader } from './history.ts';
 import { readinessScale } from './readiness.ts';
 
 function formatValue(value: number | null, unit: string): string {
@@ -17,23 +25,66 @@ function formatValue(value: number | null, unit: string): string {
   return `${Math.round(value)} ${unit}`;
 }
 
-/** Reaction check, scrollable exercise results, readiness rating and persistence. */
+function durationLabel(summary: SessionRecord['drillSummaries'][number]): string {
+  return `${secondsLabel(summary.durationSec)}${summary.earlyExit ? ' · partial' : ''}`;
+}
+
+/** Personal median and best for one exercise, or '' before there is anything to compare. */
+function personalStats(summary: SessionRecord['drillSummaries'][number], sessions: SessionRecord[]): string {
+  const tier = resolveDrillTier(summary);
+  const perf = computeExercisePerformance(sessions, summary.drillId, { tier, surface: 'tui' });
+  if (!perf || perf.runs === 0) return '';
+  const median = perf.trailingMedian === null ? 'median after 3 runs' : `median ${formatValue(perf.trailingMedian, perf.unit)}`;
+  return `${tier ? `${formatTierLabel(tier)} · ` : ''}${median} · best ${formatValue(perf.bestValue, perf.unit)}`;
+}
+
+/** Recent sessions that set the dumbbell scale, and the narrowest scale it may use. */
+const RANGE_SESSIONS = 7;
+const MIN_RANGE_MS = 40;
+
+/** Scale one session against recent ones, so a 2 ms change never fills the track. */
+function recentRange(sessions: SessionRecord[], record: SessionRecord): { range: [number, number]; count: number } {
+  const recent = buildDumbbellSeries([...sessions.filter((s) => s.id !== record.id), record])
+    .filter((point) => !point.isSample).slice(-RANGE_SESSIONS);
+  const values = recent.flatMap((point) => [point.beforeMs, point.afterMs]);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const pad = Math.max(0, MIN_RANGE_MS - (hi - lo)) / 2;
+  return { range: [Math.max(0, lo - pad), hi + pad], count: recent.length };
+}
+
+/**
+ * Session Finish screen:
+ * - Wide (≥104 columns): unboxed live 5-rung Chladni completion plate `(2,1) → (8,3)`
+ * - Compact: the same rung as an 8×4 medallion seal
+ * - 3-row Connected Braille headline stat (median RT or session duration)
+ * - Reaction dumbbell scaled against recent measured sessions
+ * - Booktabs exercise ledger
+ * - Auto-on-quit privacy-clean scrollback receipt (toggleable with P)
+ */
 export class FinishScreen implements Screen {
   private readonly app: App;
   private readonly run: Run;
+  private readonly finishPlate: PlateSim;
+  private readonly ladderPreset: number | null;
   private saved: { record: SessionRecord; sessions: SessionRecord[] } | null = null;
   private error: string | null = null;
   private resultOffset = 0;
   private lastOffset = 0;
-  private resultsPerRow = 1;
 
   constructor(app: App, run: Run) {
     this.app = app;
     this.run = run;
+    const completed = run.drillSummaries.filter((d) => !d.earlyExit).map((d) => d.drillId);
+    const seed = seedForSequence(completed.length ? completed : run.plannedDrills);
+    this.finishPlate = new PlateSim({ seed });
+    this.ladderPreset = ladderPresetForCount(completed.length);
+    if (this.ladderPreset !== null) this.finishPlate.setPreset(this.ladderPreset);
+    else this.finishPlate.scatter();
   }
 
   nextFrame(): number | null {
-    return null;
+    return null; // App schedules the visible plate.
   }
 
   private save(readiness: number | null): void {
@@ -53,14 +104,37 @@ export class FinishScreen implements Screen {
   key(k: Key): void {
     const vim = resolveKeybindings(this.app.prefs).vimNav;
     k = navigationKey(k, vim);
-    // Results scroll in whole rows (h/l or arrows/j/k).
     if (k.name === 'left') k = { ...k, name: 'up' };
     if (k.name === 'right') k = { ...k, name: 'down' };
     if (k.name === 'up' || k.name === 'down' || k.name === 'home' || k.name === 'end') {
       if (k.name === 'home') this.resultOffset = 0;
       else if (k.name === 'end') this.resultOffset = this.lastOffset;
-      else this.resultOffset = Math.max(0, Math.min(this.lastOffset,
-        this.resultOffset + (k.name === 'up' ? -1 : 1) * this.resultsPerRow));
+      else this.resultOffset = Math.max(0, Math.min(this.lastOffset, this.resultOffset + (k.name === 'up' ? -1 : 1)));
+      return;
+    }
+    if (isChar(k, 'z')) {
+      const source = this.finishPlate;
+      const clone = new PlateSim({ count: source.count });
+      clone.pos.set(source.pos);
+      clone.vel.set(source.vel);
+      clone.mode = { ...source.mode };
+      clone.field = source.field; // Mode fields are read-only during simulation.
+      clone.age = source.age;
+      clone.settled = source.settled;
+      this.app.openZen(clone, this);
+      return;
+    }
+    if (isChar(k, 'g')) {
+      this.app.cyclePlateStyle();
+      return;
+    }
+    if (isChar(k, 'k')) {
+      this.finishPlate.kick();
+      return;
+    }
+    if (isChar(k, 'p')) {
+      const on = this.app.toggleReceiptOnQuit();
+      if (on && this.saved) this.app.queueSessionReceipt(this.saved.record);
       return;
     }
     if (!this.saved) {
@@ -74,117 +148,173 @@ export class FinishScreen implements Screen {
     }
     if (k.name === 'enter' || k.name === 'escape') this.app.openLauncher();
     else if (isChar(k, 'y')) this.app.openHistory();
-    else if (isChar(k, 'z')) this.app.openZen();
     else if (isChar(k, 'q')) this.app.quit();
   }
 
-  render(c: Canvas): void {
+  render(c: Canvas, _now: number): void {
     const app = this.app;
     const p = app.palette;
     const run = this.run;
     const record = this.saved?.record ?? toRecord(run, null, 'keyboard', { nowIso: () => new Date().toISOString() }, 'tui');
     const sessions = this.saved?.sessions ?? [...app.sessions().filter((s) => s.id !== record.id), record];
-
-    const title = run.earlyExit ? 'Session ended early' : 'Session complete';
-    const plan = describeRunPlan(run.routineId, run.plannedDrills);
-    const space = c.width - textWidth(title) - 8;
-    header(c, p, title, !run.routineId && textWidth(plan) > space
-      ? exerciseSequence(run.plannedDrills, space) : plan);
-    const hintsList: Hint[] = this.saved
-      ? [['Enter', 'back to launcher'], ['Y', 'history'], ['Z', 'plate'], ['Q', 'quit']]
-      : [['1-5', 'rate & save'], ['Enter', 'save without rating']];
-    const bottom = footer(c, p, hintsList);
-    const readinessY = bottom - (this.saved ? 2 : 4);
-    const x = 2;
-    const w = c.width - 4;
-    const compact = c.width < 80 || c.height < 26;
-    let y = 3;
-
-    // Before → after
-    section(c, x, y++, w, 'Reaction time · before → after', p);
-    const pair = evaluateMeasuredPair(record);
-    if (pair.eligible) {
-      const delta = Math.round(pair.deltaMs);
-      const verdict = delta < 0 ? `${-delta} ms faster than before` : delta > 0 ? `${delta} ms slower than before` : 'No change';
-      c.text(x, y++, verdict, { fg: delta < 0 ? p.good : p.ink, attr: BOLD });
-      if (compact) {
-        c.text(x, y++, `Before ${Math.round(pair.beforeMs)} ms → After ${Math.round(pair.afterMs)} ms`, { fg: p.body });
-      } else {
-        const rows: DumbbellRow[] = [{ label: 'Today', beforeMs: pair.beforeMs, afterMs: pair.afterMs }];
-        const history = buildDumbbellSeries(sessions).filter((pt) => !pt.isSample && pt.id !== record.id).slice(-3);
-        for (const pt of history) rows.unshift({ label: pt.dateLabel, beforeMs: pt.beforeMs, afterMs: pt.afterMs });
-        y += dumbbell(c, { x, y, w: Math.min(w, 90), h: rows.length + 1 }, rows, p);
-      }
-      c.text(x, y++, `Accuracy ${Math.round(pair.beforeAccuracy * 100)}% → ${Math.round(pair.afterAccuracy * 100)}%`, { fg: p.muted });
-    } else {
-      const reason = !run.measure ? 'Not measured · B on the launcher toggles before/after reaction time.'
-        : tooShortForMeasure(run) ? 'Ended under 15 seconds — no before/after comparison was made.'
-          : pair.reason === 'insufficient' ? 'One test had fewer than 4 correct responses, so they are not compared.'
-            : pair.reason === 'input-method-mismatch' ? 'The two tests used different input methods.'
-              : 'A reaction-time test was skipped, so there is nothing to compare.';
-      c.text(x, y++, truncate(reason, w), { fg: p.muted });
-    }
-    y++;
-
-    // Tight panes use text rows. Roomier panes keep the cards and their history.
     const summaries = record.drillSummaries;
-    const cardW = Math.max(30, Math.min(40, Math.floor((w + 2) / Math.max(1, Math.min(3, summaries.length)) - 2)));
-    const perRow = compact ? 1 : Math.max(1, Math.floor((w + 2) / (cardW + 2)));
-    const rowH = compact ? 3 : 7;
-    const resultHeight = readinessY - y - 2; // Skip the section heading and leave a gap above readiness.
-    const visibleRows = Math.floor((resultHeight + (compact ? 0 : 1)) / rowH);
-    this.resultsPerRow = perRow;
-    this.lastOffset = Math.max(0, Math.ceil(summaries.length / perRow) - visibleRows) * perRow;
-    this.resultOffset = Math.min(this.lastOffset, Math.floor(this.resultOffset / perRow) * perRow);
-    const end = Math.min(summaries.length, this.resultOffset + visibleRows * perRow);
-    if (this.lastOffset > 0) {
-      const label = `Exercises · ${this.resultOffset + 1}–${end} of ${summaries.length}`;
-      section(c, x, y, w - 12, label, p);
-      const hintEnd = keycap(c, x + w - 11, y, '↑↓', p);
-      c.text(hintEnd + 1, y, 'review', { fg: p.body });
-    } else section(c, x, y, w, 'Exercises', p);
-    y++;
-    summaries.slice(this.resultOffset, end).forEach((summary, i) => {
-      const name = DRILLS[summary.drillId].name;
-      const status = `${secondsLabel(summary.durationSec)} · ${summary.earlyExit ? 'partial' : 'complete'}`;
-      const cy = y + Math.floor(i / perRow) * rowH;
-      if (compact) {
-        const sx = x + w - textWidth(status);
-        c.text(x, cy, truncate(name, sx - x - 2), { fg: p.ink, attr: BOLD });
-        c.text(sx, cy, status, { fg: p.body });
-        const [first, ...rest] = wrap(summary.metricLabel, w - 2);
-        c.text(x + 2, cy + 1, truncate(first, w - 2), { fg: p.accent });
-        if (rest.length) c.text(x + 2, cy + 2, truncate(rest.join(' '), w - 2), { fg: p.accent });
-        return;
-      }
-      const cx = x + (i % perRow) * (cardW + 2);
-      c.box(cx, cy, cardW, 6, { fg: summary.earlyExit ? p.line : p.dim });
-      c.text(cx + 2, cy, ` ${name} `, { fg: p.ink, attr: BOLD }, cardW - 4);
-      const metric = wrap(summary.metricLabel, cardW - 4);
-      c.text(cx + 2, cy + 1, metric[0] ?? '', { fg: p.accent, attr: BOLD }, cardW - 4);
-      if (metric[1]) c.text(cx + 2, cy + 2, metric[1], { fg: p.accent }, cardW - 4);
-      const tier = resolveDrillTier(summary);
-      const perf = computeExercisePerformance(sessions, summary.drillId, { tier, surface: 'tui' });
-      if (perf && perf.runs > 0) {
-        const prefix = tier ? `${formatTierLabel(tier)} · ` : '';
-        const median = perf.trailingMedian === null ? 'median after 3 runs' : `median ${formatValue(perf.trailingMedian, perf.unit)}`;
-        c.text(cx + 2, cy + 3, truncate(`${prefix}${median} · best ${formatValue(perf.bestValue, perf.unit)}`, cardW - 4), { fg: p.body });
-      }
-      c.text(cx + 2, cy + 4, status, { fg: summary.earlyExit ? p.dim : p.muted });
-    });
-    if (!summaries.length) c.text(x, y, 'No exercises were recorded.', { fg: p.muted });
+    const done = summaries.filter((d) => !d.earlyExit).length;
+    const mode = this.ladderPreset !== null ? CHLADNI_MODES[this.ladderPreset] : null;
+    const plateCaption = mode ? `Plate ${LADDER_ROMAN[this.ladderPreset!]}  (${mode[0]},${mode[1]})` : 'Partial';
+    const title = !done ? 'Session partial' : run.earlyExit ? 'Session ended early' : 'Session complete';
 
-    // Readiness + save state
+    const wide = c.width >= 104 && c.height >= 24;
+    const { x, w } = folioBounds(c.width, wide ? 104 : 84);
+    const plan = describeRunPlan(run.routineId, run.plannedDrills);
+    const space = w - textWidth(`BRIMMELINE v${app.version}`) - 2;
+    shellHeader(c, p, x, w, app.version, !run.routineId && textWidth(plan) > space
+      ? exerciseSequence(run.plannedDrills, space) : plan);
+
+    const receiptTag = app.tuiPrefs.receiptOnQuit ? 'receipt: on' : 'receipt: off';
+    const hintsList: Hint[] = this.saved
+      ? [['Enter', 'launcher'], ['Y', 'history'], ['Z', 'plate'], ['G', 'shader'], ['P', receiptTag], ['Q', 'quit']]
+      : [['1-5', 'rate & save'], ['Enter', 'save'], ['Z', 'plate'], ['P', receiptTag]];
+    const bottom = folioFooter(c, p, x, w, hintsList);
+    const readinessY = bottom - (this.saved ? 1 : 3);
+    const bodyEnd = readinessY - 1; // Blank row, also used for save errors.
+
+    let rx = x;
+    let rw = w;
+    if (wide) {
+      const plateW = Math.floor(w * 0.44);
+      const plateH = bodyEnd - 5;
+      app.drawPlate(c, x, 3, plateW, plateH, this.finishPlate);
+      c.center(x, plateW, 3 + plateH, `${plateCaption} · ${PLATE_STYLE_LABELS[app.plateStyle]}`, { fg: p.dim });
+      if (summaries.length) {
+        c.center(x, plateW, 4 + plateH, truncate(exerciseSequence(summaries.map((s) => s.drillId), plateW), plateW), { fg: p.muted });
+      }
+      rx = x + plateW + 4;
+      rw = x + w - rx;
+    }
+
+    const inline = this.fitsOneLine(rw);
+    const pair = evaluateMeasuredPair(record);
+    // Headline, chart and the whole ledger with personal stats, as one golden-ratio block.
+    const full = 5 + (pair.eligible ? 6 : 0) + 3 + Math.max(1, summaries.length) * (inline ? 2 : 3);
+    let y = this.renderHero(c, record, rx, 3 + phiOffset(bottom - 7, full), rw, title, plateCaption, wide);
+    // Spend spare rows on the chart only after the ledger can show three exercises.
+    const ledgerMin = 3 + Math.min(3, Math.max(1, summaries.length)) * (inline ? 1 : 2);
+    if (pair.eligible) {
+      const room = bodyEnd - y - ledgerMin - 1;
+      const chartH = Math.min(5, room);
+      if (chartH >= 4) {
+        if (room > chartH) y++;
+        const { range, count } = recentRange(sessions, record);
+        const used = drawUpgradedDumbbell(c, { x: rx, y, w: rw, h: chartH },
+          [{ label: 'Today', beforeMs: pair.beforeMs, afterMs: pair.afterMs }], p, range);
+        if (count > 1) c.text(rx, y + used - 1, `last ${count}`, { fg: p.dim });
+        y += used;
+      }
+    }
+    if (bodyEnd - y > ledgerMin) y++;
+    this.renderLedger(c, summaries, sessions, rx, y, rw, bodyEnd, inline);
+
     if (!this.saved) {
       c.center(0, c.width, readinessY, 'How ready do you feel now?', { fg: p.ink, attr: BOLD });
       readinessScale(c, app, readinessY + 1, null);
     } else {
       const { readinessBefore: b, readinessAfter: a } = this.saved.record;
       const ready = a === null ? 'not rated' : b === null ? `rated ${a}/5` : `readiness ${b} → ${a}`;
-      const path = this.app.storage.pathFor(SESSIONS_STORAGE_KEY).replace(process.env.HOME ?? '\0', '~');
+      const path = app.storage.pathFor(SESSIONS_STORAGE_KEY).replace(process.env.HOME ?? '\0', '~');
       const msg = `✓ Saved · ${ready} · ${this.saved.sessions.length} session${this.saved.sessions.length === 1 ? '' : 's'} in ${path}`;
       c.text(x, readinessY, truncate(msg, w), { fg: p.good });
     }
-    if (this.error) c.text(x, readinessY + 1, truncate(this.error, w), { fg: p.danger, attr: BOLD });
+    if (this.error) c.text(x, bodyEnd, truncate(this.error, w), { fg: p.danger, attr: BOLD });
+  }
+
+  /** Headline stat, with the seal on compact pages only. Returns the next free row. */
+  private renderHero(c: Canvas, record: SessionRecord, x: number, y: number, w: number, title: string, plateCaption: string, wide: boolean): number {
+    const p = this.app.palette;
+    const pair = evaluateMeasuredPair(record);
+    const summaries = record.drillSummaries;
+    const done = summaries.filter((d) => !d.earlyExit).length;
+    const right = x + w;
+    let sx = x;
+    if (!wide) {
+      const mode = this.ladderPreset !== null ? CHLADNI_MODES[this.ladderPreset] : null;
+      drawSeal(c, x, y, mode ? renderSeal(mode[0], mode[1], 8, 4) : PARTIAL_SEAL, mode ? p.grain : p.dim);
+      sx += 11;
+    }
+    const totalSec = summaries.reduce((sum, s) => sum + s.durationSec, 0);
+    const figure = pair.eligible ? String(Math.round(pair.afterMs)) : clock(totalSec * 1000);
+    const tx = sx + drawBrailleText(c, sx, y, figure, p.ink) + 2;
+    const line = (row: number, text: string, fg: number, attr = 0): void => {
+      c.text(tx, y + row, truncate(text, right - tx), { fg, attr });
+    };
+    line(0, title, p.ink, BOLD);
+    let note = wide ? '' : plateCaption;
+    if (pair.eligible) {
+      const delta = Math.round(pair.deltaMs);
+      const accuracy = `accuracy ${Math.round(pair.beforeAccuracy * 100)}% → ${Math.round(pair.afterAccuracy * 100)}%`;
+      line(1, 'ms median after', p.muted);
+      const verdict = wide
+        ? delta < 0 ? `${-delta} ms faster than before` : delta > 0 ? `${delta} ms slower than before` : 'No change'
+        : `${delta < 0 ? `−${-delta}` : delta > 0 ? `+${delta}` : '±0'} ms vs ${Math.round(pair.beforeMs)} before`;
+      line(2, verdict, delta < 0 ? p.ink : p.muted, delta < 0 ? BOLD : 0);
+      note = note ? `${note} · ${accuracy}` : accuracy;
+    } else {
+      line(1, `${done} of ${summaries.length} exercise${summaries.length === 1 ? '' : 's'} completed`, p.muted);
+      if (this.run.measure) {
+        line(2, tooShortForMeasure(this.run) ? 'Under 15s · reaction check skipped'
+          : pair.reason === 'insufficient' ? 'Fewer than 4 valid hits · not compared'
+            : pair.reason === 'input-method-mismatch' ? 'Different input methods · not compared'
+              : 'Reaction check skipped', p.dim);
+      }
+    }
+    if (note) c.text(sx, y + 3, truncate(note, right - sx), { fg: p.dim });
+    return y + (note ? 4 : 3);
+  }
+
+  private static readonly resultCol = 26;
+
+  /** Whether every result fits beside its exercise name instead of on its own line. */
+  private fitsOneLine(w: number): boolean {
+    return w >= 72 && this.run.drillSummaries.every((s) => (
+      textWidth(s.metricLabel) <= w - FinishScreen.resultCol - textWidth(durationLabel(s)) - 2
+    ));
+  }
+
+  private renderLedger(
+    c: Canvas, summaries: SessionRecord['drillSummaries'], sessions: SessionRecord[],
+    x: number, y: number, w: number, end: number, inline: boolean,
+  ): void {
+    const p = this.app.palette;
+    const room = Math.max(1, end - y - 3);
+    const baseH = inline ? 1 : 2;
+    // Personal median and best join each entry when they do not push exercises off the page.
+    const stats = summaries.map((summary) => personalStats(summary, sessions));
+    const withStats = stats.some(Boolean) && Math.floor(room / (baseH + 1)) >= Math.min(3, Math.max(1, summaries.length));
+    const rowH = baseH + Number(withStats);
+    const visible = Math.max(1, Math.floor(room / rowH));
+    this.lastOffset = Math.max(0, summaries.length - visible);
+    this.resultOffset = Math.min(this.lastOffset, this.resultOffset);
+    const limit = Math.min(summaries.length, this.resultOffset + visible);
+    const scrolls = this.lastOffset > 0;
+    const resultX = inline ? x + FinishScreen.resultCol : x + 2;
+
+    c.text(x, y, scrolls ? `EXERCISES · ${this.resultOffset + 1}–${limit} OF ${summaries.length}` : 'EXERCISES', { fg: p.dim });
+    if (inline) c.text(resultX, y, 'RESULT', { fg: p.dim });
+    const heading = scrolls ? '↑↓ review' : 'DURATION';
+    c.text(x + w - textWidth(heading), y++, heading, { fg: p.dim });
+    booktabsMidrule(c, x, y++, w, p);
+
+    if (!summaries.length) c.text(x, y++, 'No exercises were recorded.', { fg: p.muted });
+    for (let i = this.resultOffset; i < limit; i++) {
+      const summary = summaries[i];
+      const status = durationLabel(summary);
+      const statusX = x + w - textWidth(status);
+      c.text(x, y, truncate(DRILLS[summary.drillId].name, statusX - x - 2), { fg: p.ink, attr: BOLD });
+      c.text(statusX, y, status, { fg: summary.earlyExit ? p.dim : p.muted });
+      const metricY = inline ? y : y + 1;
+      c.text(resultX, metricY, truncate(summary.metricLabel, (inline ? statusX - 2 : x + w) - resultX), { fg: p.body });
+      if (withStats) c.text(resultX, metricY + 1, truncate(stats[i], x + w - resultX), { fg: p.dim });
+      y += rowH;
+    }
+    booktabsBottomrule(c, x, y, w, p);
   }
 }

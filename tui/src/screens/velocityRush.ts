@@ -1,5 +1,5 @@
 import { line, lineEdit } from '../lineEdit.ts';
-import { BOLD, type Canvas, padEnd, textWidth, truncate, wrap } from '../ansi.ts';
+import { BOLD, type Canvas, type Style, textWidth, truncate, wrap } from '../ansi.ts';
 import type { App } from '../app.ts';
 import {
   resolveKeybindings,
@@ -8,10 +8,19 @@ import {
   type DrillSummary, type VelocityItem,
 } from '../core.ts';
 import { bindingIndex, isChar, navigationKey, type Key } from '../input.ts';
-import { clock, type Hint, keycap, type Rect } from '../ui.ts';
-import { DrillScreen, RepeatFilter } from './drillBase.ts';
+import { BRAILLE_TEXT_HEIGHT, brailleTextWidth, canRenderBrailleText, drawBrailleRight } from '../plateGlyphs.ts';
+import { booktabsMidrule, clock, type FlowBlock, type Hint, phiCard, type Rect } from '../ui.ts';
+import { drillFlow, DrillScreen, RepeatFilter, stageTop } from './drillBase.ts';
 
 const PACE_LEVELS = '▁▂▃▄▅▆▇█';
+/** Ledger width, and the blank columns between its three choice columns. */
+const LEDGER_W = 48;
+const CHOICE_GAP = 3;
+/** Mode label, problem, rule, answer, feedback, score: one right-justified ledger. */
+const ledger = (problemH: number, answerH: number): FlowBlock[] => [
+  { h: 1 }, { h: problemH, gap: 2 }, { h: 1, gap: 1 }, { h: answerH, gap: 2 }, { h: 1, gap: 2 }, { h: 1, gap: 1 },
+];
+const STAGE = ledger(BRAILLE_TEXT_HEIGHT, 1 + BRAILLE_TEXT_HEIGHT);
 
 export class VelocityRushDrill extends DrillScreen {
   get capturesT(): boolean { return this.answerKeys.includes('T'); }
@@ -64,6 +73,10 @@ export class VelocityRushDrill extends DrillScreen {
 
   frameDelay(): number | null {
     return this.state.phase === 'rush' ? 100 : null;
+  }
+
+  protected progressFraction(now: number): number | undefined {
+    return this.state.phase === 'rush' ? Math.min(1, (now - this.state.startedAtMs) / VELOCITY_RUSH_MS) : undefined;
   }
 
   status(now: number): string {
@@ -168,74 +181,127 @@ export class VelocityRushDrill extends DrillScreen {
   body(c: Canvas, area: Rect, now: number): void {
     const s = this.state;
     const p = this.app.palette;
-    const w = Math.min(area.w, 56);
-    const x = area.x + Math.floor((area.w - w) / 2);
-    const y = area.y + Math.max(0, Math.floor((area.h - 12) / 2));
-    const title = (row: number, text: string) => c.center(x, w, row, text, { fg: p.ink, attr: BOLD });
-    const note = (row: number, text: string) => c.center(x, w, row, text, { fg: p.body });
-    const mode = s.pack === 'estimate' ? 'Estimate' : this.exact ? 'Nº 01: ARITHMETIC · Direct entry' : 'Nº 01: ARITHMETIC · Solve → Reveal';
+    const top = stageTop(c, STAGE);
+    const title = { fg: p.ink, attr: BOLD };
+    const note = { fg: p.body };
+    const action = { fg: p.accent, attr: BOLD };
+    if (s.item && s.phase !== 'done') return this.drawLedger(c, area, top, s.item, now);
     if (s.phase === 'idle') {
-      note(y + 1, mode);
-      title(y + 3, 'Build pace, then slow down once');
-      note(y + 5, 'Work for 90 seconds. Finish with one untimed check.');
-      note(y + 7, 'Space to start');
-      return;
+      const mode = s.pack === 'estimate' ? 'Estimate' : `Nº 01: ARITHMETIC · ${this.exact ? 'Direct entry' : 'Solve → Reveal'}`;
+      return phiCard(c, area, [
+        { text: mode, style: { fg: p.muted } },
+        { text: 'Build pace, then slow down once', style: title, gap: 2 },
+        { text: 'Work for 90 seconds. Finish with one untimed check.', style: note, gap: 1 },
+        { text: 'Space to start', style: action, gap: 3 },
+      ], top);
     }
     if (s.phase === 'beat') {
-      title(y + 3, 'One slow one · no clock');
-      note(y + 5, 'Take your time and verify the answer.');
-      note(y + 7, 'Space to continue');
-      return;
+      return phiCard(c, area, [
+        { text: 'One slow one · no clock', style: title },
+        { text: 'Take your time and verify the answer.', style: note, gap: 1 },
+        { text: 'Space to continue', style: action, gap: 3 },
+      ], top);
     }
-    if (s.phase === 'done') {
-      const check = s.finalCheck!;
-      title(y + 2, check.correct ? 'Final check · Correct' : 'Final check · Missed');
-      note(y + 4, `You: ${check.given}  ·  Answer: ${check.answer}`);
-      wrap(s.correction, w).forEach((line, i) => note(y + 6 + i, line));
-    } else if (s.item) {
-      note(y, s.phase === 'final' ? 'Final check · Untimed' : mode);
-      wrap(s.item.prompt, w).forEach((line, i) => title(y + 2 + i, line));
-      if (s.phase === 'rush') {
-        const timerW = 32;
-        const timerX = x + Math.floor((w - timerW) / 2);
-        const remaining = Math.max(0, 1 - (now - s.itemAtMs) / velocityItemTargetMs(s));
-        c.hline(timerX, y + 4, timerW, { fg: p.line });
-        c.hline(timerX, y + 4, Math.ceil(remaining * timerW), { fg: p.accent });
-      }
-      if (this.exact) {
-        const answer = padEnd(this.digits || '?', 7);
-        c.text(x + Math.floor((w - 7) / 2), y + 6, answer, { fg: this.digits ? p.ink : p.muted, bg: p.surface2, attr: BOLD });
-        c.set(x + Math.floor((w - 7) / 2) + this.field.cursor, y + 6,
-          this.field.chars[this.field.cursor] ?? (this.digits ? ' ' : '?'), { fg: p.onAccent, bg: p.accent });
-      } else if (s.pack === 'estimate' || s.revealedAtMs !== null) {
-        const keys = this.answerKeys;
-        const choiceW = s.pack === 'estimate' ? 16 : 10;
-        const start = x + Math.floor((w - choiceW * keys.length) / 2);
-        s.item.choices.forEach((choice, i) => {
-          const end = keycap(c, start + i * choiceW, y + 6, keys[i], p);
-          c.text(end + 1, y + 6, choice, { fg: p.ink, attr: BOLD });
-        });
-      } else note(y + 6, 'Solve in your head · Space to reveal');
-      if (s.grace) {
-        c.center(x, w, y + 8, 'Time up · finish this one', { fg: p.accent });
-      } else if (s.correction) {
-        const text = `${this.correct ? 'Correct' : 'Miss'} · ${s.correction}`;
-        c.center(x, w, y + 8, truncate(text, w), { fg: now - this.answerAt < 900 ? this.correct ? p.good : p.danger : p.muted });
-      }
+    const check = s.finalCheck;
+    if (!check) return;
+    phiCard(c, area, [
+      { text: check.correct ? 'Final check · Correct' : 'Final check · Missed', style: title },
+      { text: `You: ${check.given}  ·  Answer: ${check.answer}`, style: note, gap: 2 },
+      { text: s.correction, style: note },
+      { text: [this.score(), this.reveals()].filter(Boolean).join(' · '), style: { fg: p.muted }, gap: 2 },
+    ], top);
+  }
+
+  private score(): string {
+    const { solved, attempts } = this.state;
+    return `${solved} solved · ${attempts ? `${Math.round(100 * solved / attempts)}% correct` : 'Accuracy —'}`;
+  }
+
+  private reveals(): string {
+    const { beforeRevealMs: before, afterRevealMs: after } = summarizeVelocityRush(this.state).metrics;
+    return before !== undefined && after !== undefined
+      ? `Before ${(before / 1000).toFixed(1)}s / After ${(after / 1000).toFixed(1)}s` : '';
+  }
+
+  /** One column of figures: problem, answer and feedback all end on the same right edge. */
+  private drawLedger(c: Canvas, area: Rect, stage: number, item: VelocityItem, now: number): void {
+    const s = this.state;
+    const p = this.app.palette;
+    const largeChoices = c.width >= 64 && c.height >= 18 && item.choices.every(canRenderBrailleText);
+    const choiceW = Math.max(...item.choices.map((choice) => largeChoices ? brailleTextWidth(choice) : textWidth(choice) + 4));
+    const largeProblem = canRenderBrailleText(item.prompt) && brailleTextWidth(item.prompt) <= area.w - 1;
+    const w = Math.min(area.w, 1 + Math.max(
+      LEDGER_W, largeProblem ? brailleTextWidth(item.prompt) : 0, choiceW * item.choices.length + CHOICE_GAP * (item.choices.length - 1),
+    ));
+    const x = area.x + Math.floor((area.w - w) / 2);
+    // The last column belongs to the typing caret, which follows the final digit.
+    const right = x + w - 1;
+    const flush = (row: number, text: string, style: Style): void => {
+      const shown = truncate(text, w - 1);
+      c.text(right - textWidth(shown), row, shown, style);
+    };
+
+    const problem = largeProblem ? [] : wrap(item.prompt, w - 1);
+    const blocks = ledger(largeProblem ? BRAILLE_TEXT_HEIGHT : problem.length,
+      this.exact ? BRAILLE_TEXT_HEIGHT : largeChoices ? 1 + BRAILLE_TEXT_HEIGHT : 1);
+    const [labelY, problemY, ruleY, answerY, feedbackY, scoreY] = drillFlow(area, stage, blocks);
+
+    c.text(x, labelY, s.phase === 'final' ? 'Final check · Untimed'
+      : s.pack === 'estimate' ? 'Estimate' : this.exact ? 'Direct entry' : 'Solve → Reveal', { fg: p.muted });
+    if (largeProblem) drawBrailleRight(c, right, problemY, item.prompt, p.ink);
+    else problem.forEach((row, i) => flush(problemY + i, row, { fg: p.ink, attr: BOLD }));
+
+    booktabsMidrule(c, x, ruleY, w, p);
+    if (s.phase === 'rush') {
+      const remaining = Math.max(0, 1 - (now - s.itemAtMs) / velocityItemTargetMs(s));
+      c.hline(x, ruleY, Math.ceil(remaining * w), { fg: p.accent }, '━');
     }
-    const rate = s.attempts ? `${Math.round(100 * s.solved / s.attempts)}% correct` : 'Accuracy —';
-    const summary = summarizeVelocityRush(s);
-    const split = summary.metrics.beforeRevealMs !== undefined && summary.metrics.afterRevealMs !== undefined
-      ? ` · Before ${(summary.metrics.beforeRevealMs / 1000).toFixed(1)}s / After ${(summary.metrics.afterRevealMs / 1000).toFixed(1)}s`
-      : '';
-    note(y + 10, `${s.solved} solved · ${rate}${split}`);
-    const trace = s.trace.slice(-20);
+
+    if (this.exact) this.drawEntry(c, x, answerY, w);
+    else if (s.pack === 'estimate' || s.revealedAtMs !== null) {
+      const column = Math.floor((w - 1 + CHOICE_GAP) / item.choices.length);
+      item.choices.forEach((choice, i) => {
+        const edge = right - (item.choices.length - 1 - i) * column;
+        const label = `[${this.answerKeys[i]}]`;
+        if (largeChoices) {
+          c.text(edge - textWidth(label), answerY, label, { fg: p.accent, attr: BOLD });
+          drawBrailleRight(c, edge, answerY + 1, choice, p.ink);
+        } else {
+          const start = edge - textWidth(label) - 1 - textWidth(choice);
+          c.text(c.text(start, answerY, label, { fg: p.accent, attr: BOLD }) + 1, answerY, choice, { fg: p.ink, attr: BOLD });
+        }
+      });
+    } else flush(answerY, 'Solve in your head · Space to reveal', { fg: p.body });
+
+    if (s.grace) flush(feedbackY, 'Time up · finish this one', { fg: p.accent, attr: BOLD });
+    else if (s.correction) {
+      const fresh = now - this.answerAt < 900;
+      flush(feedbackY, `${this.correct ? 'Correct' : 'Miss'} · ${s.correction}`, { fg: !fresh ? p.muted : this.correct ? p.good : p.danger });
+    }
+
+    const end = c.text(x, scoreY, this.score(), { fg: p.muted });
+    const trace = s.trace.slice(-Math.max(0, right - end - 12));
     if (trace.length) {
       const max = Math.max(30, ...trace.map(({ pace }) => pace));
       const spark = trace.map(({ pace }) => PACE_LEVELS[Math.round(pace / max * (PACE_LEVELS.length - 1))]).join('');
-      const label = `${VELOCITY_WINDOW_MS / 1_000}s pace · ${trace.at(-1)!.pace}/min  `;
-      const left = x + Math.floor((w - textWidth(label + spark)) / 2);
-      c.text(c.text(left, y + 11, label, { fg: p.muted }), y + 11, spark, { fg: p.accent });
-    } else if (s.phase === 'rush') note(y + 11, `Pace appears after ${VELOCITY_WINDOW_MS / 1_000} seconds`);
+      const label = `${trace.at(-1)!.pace}/min  `;
+      const at = right - textWidth(label + spark);
+      c.text(c.text(at, scoreY, label, { fg: p.muted }), scoreY, spark, { fg: p.accent });
+    } else if (s.phase === 'rush') flush(scoreY, `Pace after ${VELOCITY_WINDOW_MS / 1_000}s`, { fg: p.dim });
+    if (scoreY + 1 < area.y + area.h) flush(scoreY + 1, this.reveals(), { fg: p.dim });
+  }
+
+  /** Recessed tray; typed digits grow leftward from the ledger's right edge. */
+  private drawEntry(c: Canvas, x: number, y: number, w: number): void {
+    const p = this.app.palette;
+    const right = x + w - 1;
+    c.fill(x, y, w, BRAILLE_TEXT_HEIGHT, ' ', { bg: p.surface2 });
+    const prompt = c.text(x + 1, y + 1, '›', { fg: p.accent, attr: BOLD }) + 1;
+    drawBrailleRight(c, right, y, this.digits, p.ink);
+    // A plain-text copy keeps the entry readable for terminal readers and selection.
+    const start = right - brailleTextWidth(this.digits);
+    c.text(prompt, y + 1, truncate(this.digits || 'type the answer', Math.max(0, start - prompt - 1)), { fg: p.muted });
+    const after = this.digits.slice(this.field.cursor);
+    c.fill(right - (after ? brailleTextWidth(after) + 1 : 0), y, 1, BRAILLE_TEXT_HEIGHT, '┃', { fg: p.accent });
   }
 }

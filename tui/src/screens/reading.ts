@@ -1,4 +1,4 @@
-import { BOLD, ITALIC, UNDERLINE, type Canvas, type Style, textWidth, truncate } from '../ansi.ts';
+import { BOLD, type Canvas } from '../ansi.ts';
 import type { App } from '../app.ts';
 import {
   adjustReadingWpm, advanceReadingWord, createReadingState, getWordDurationMs, LONG_READING_PASSAGES,
@@ -6,8 +6,10 @@ import {
   type ReadingArticle, type ReadingState,
 } from '../core.ts';
 import { isChar, navigationKey, type Key } from '../input.ts';
-import { clock, type Hint, progress, type Rect } from '../ui.ts';
+import { nextDictionIndex } from '../seenHistory.ts';
+import { clock, type Hint, phiCard, type Rect } from '../ui.ts';
 import { DrillScreen } from './drillBase.ts';
+import { editorialFoot, editorialPage, PacedText, readingMeasure } from './editorial.ts';
 
 export class PacedReadingDrill extends DrillScreen {
   readonly drillId = 'reading';
@@ -17,22 +19,13 @@ export class PacedReadingDrill extends DrillScreen {
   private lastTick: number;
   private activeMs = 0;
   private wordMs = 0;
-  /** Lines scrolled away from the pacer while paused. */
-  private scroll = 0;
-  private minScroll = 0;
-  private maxScroll = 0;
-  private layoutCache: {
-    tokens: ReadingState['tokens'];
-    width: number;
-    placed: { line: number; col: number; max: number }[];
-    quoteLines: Set<number>;
-    totalLines: number;
-  } | null = null;
+  private readonly text = new PacedText();
 
   constructor(app: App, now: number, article?: ReadingArticle) {
     super(app, now);
     this.passages = article ? [article] : LONG_READING_PASSAGES;
-    this.state = createReadingState(this.passages[0], app.prefs.defaultWpm, app.prefs.autoRamp);
+    this.index = article ? 0 : nextDictionIndex(app.storage, this.passages.length);
+    this.state = createReadingState(this.passages[this.index], app.prefs.defaultWpm, app.prefs.autoRamp);
     this.lastTick = now;
   }
 
@@ -67,11 +60,16 @@ export class PacedReadingDrill extends DrillScreen {
     if (previous !== this.state.wpm) this.app.savePrefs({ defaultWpm: this.state.wpm });
   }
 
+  protected progressFraction(): number | undefined {
+    const s = this.state;
+    return s.tokens.length ? s.currentIndex / s.tokens.length : 0;
+  }
+
   status() { return this.finished() ? 'Complete' : this.state.playing ? 'Playing' : this.activeMs === 0 ? 'Ready' : 'Paused'; }
 
   keyHints(): Hint[] {
     const hints: Hint[] = [['Space', this.state.playing ? 'pause' : 'play'], ['↑↓', 'pace'], ['←', 'restart sentence'], ['A', 'auto-ramp']];
-    if (!this.state.playing && this.maxScroll > this.minScroll) hints.push(['PgUp/Dn', 'scroll']);
+    if (!this.state.playing && this.text.scrolls) hints.push(['PgUp/Dn', 'scroll']);
     if (this.passages.length > 1) hints.push(['N', 'passage']);
     return hints;
   }
@@ -82,7 +80,7 @@ export class PacedReadingDrill extends DrillScreen {
     k = navigationKey(k, resolveKeybindings(this.app.prefs).vimNav, true);
     if (isChar(k, ' ')) {
       this.state = toggleReadingPlay(s);
-      if (this.state.playing) this.scroll = 0;
+      if (this.state.playing) this.text.follow();
     } else if (k.name === 'up' || k.name === 'down') {
       this.state = adjustReadingWpm(s, k.name === 'up' ? 1 : -1);
       this.app.savePrefs({ defaultWpm: this.state.wpm });
@@ -92,14 +90,14 @@ export class PacedReadingDrill extends DrillScreen {
     } else if (k.name === 'left') {
       this.state = restartCurrentSentence(s);
       this.wordMs = 0;
-      this.scroll = 0;
+      this.text.follow();
     } else if (!s.playing && (k.name === 'pageup' || k.name === 'pagedown' || k.name === 'right')) {
-      const step = k.name === 'pageup' ? -5 : k.name === 'pagedown' ? 5 : 1;
-      this.scroll = Math.max(this.minScroll, Math.min(this.maxScroll, this.scroll + step));
+      this.text.scrollBy(k.name === 'pageup' ? -5 : k.name === 'pagedown' ? 5 : 1);
     } else if (isChar(k, 'n') && this.passages.length > 1) {
       this.index = (this.index + 1) % this.passages.length;
       this.state = createReadingState(this.passages[this.index], s.wpm, s.autoRamp);
-      this.activeMs = this.wordMs = this.scroll = 0;
+      this.activeMs = this.wordMs = 0;
+      this.text.follow();
     } else return false;
     return true;
   }
@@ -107,104 +105,26 @@ export class PacedReadingDrill extends DrillScreen {
   body(c: Canvas, area: Rect) {
     const s = this.state;
     const p = this.app.palette;
-    const w = Math.min(area.w, 72);
-    const x = area.x + Math.floor((area.w - w) / 2);
-    const subtitle = this.passages[this.index].subtitle;
-    const ratio = s.tokens.length ? s.currentIndex / s.tokens.length : 0;
+    const { title, tokens, currentIndex } = s;
+    const { subtitle } = this.passages[this.index];
+    const { lines } = this.text.layout(tokens, readingMeasure(area).w);
+    const page = editorialPage(c, area, p, { title, subtitle }, lines, s.wpm);
     const time = clock(Math.floor(this.activeMs / 1000) * 1000);
+    const ramp = `Auto-ramp ${s.autoRamp ? 'on' : 'off'}`;
 
     if (s.finished) {
-      const y = area.y + Math.max(0, Math.floor((area.h - 8) / 2));
-      c.center(x, w, y, truncate(s.title, w), { fg: p.ink, attr: BOLD });
-      if (subtitle) c.center(x, w, y + 1, truncate(subtitle, w), { fg: p.muted });
-      c.center(x, w, y + 3, 'Passage complete', { fg: p.accent, attr: BOLD });
-      progress(c, x, y + 5, w, 1, p);
-      c.center(x, w, y + 6, `${s.tokens.length} / ${s.tokens.length} words · 100% complete`, { fg: p.body });
-      c.center(x, w, y + 7, `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · ${time} active`, { fg: p.accent });
+      phiCard(c, page.body, [
+        { text: 'Passage complete', style: { fg: p.accent, attr: BOLD } },
+        { text: `${tokens.length} / ${tokens.length} words · 100% complete`, style: { fg: p.body }, gap: 2 },
+        { text: `${s.wpm} WPM · ${ramp} · ${time} active`, style: { fg: p.accent } },
+      ], 0, 'left');
       return;
     }
 
-    // Top attribution
-    let y = area.y;
-    c.text(x, y, truncate(s.title, w), { fg: p.ink, attr: BOLD });
-    y++;
-    if (subtitle && area.h >= 12) {
-      c.text(x, y, truncate(subtitle, w), { fg: p.muted });
-      y++;
-    }
-    const passageTop = y + 1;
-    const footerHeight = 3; // progress bar + stats + WPM/status
-    const rows = Math.max(1, area.y + area.h - footerHeight - 1 - passageTop);
-
-    // Cache token layout by (tokens, width) so advancing the highlight does not re-wrap the full passage.
-    let layout = this.layoutCache;
-    if (!layout || layout.tokens !== s.tokens || layout.width !== w) {
-      let line = 0;
-      let col = 0;
-      let prevPara = s.tokens[0]?.paragraphIndex ?? 0;
-      const quoteLines = new Set<number>();
-      const placed = s.tokens.map((token, i) => {
-        if (i > 0 && token.paragraphIndex !== prevPara) {
-          line += 2;
-          col = 0;
-          prevPara = token.paragraphIndex;
-        }
-        const indent = token.quote ? 2 : 0;
-        const limit = Math.max(8, w - indent);
-        const width = Math.min(limit, textWidth(token.text));
-        if (col > 0 && col + 1 + width > limit) {
-          line++;
-          col = 0;
-        } else if (col > 0) col++;
-        if (token.quote) quoteLines.add(line);
-        const at = { line, col: indent + col, max: limit };
-        col += width;
-        return at;
-      });
-      layout = { tokens: s.tokens, width: w, placed, quoteLines, totalLines: line + 1 };
-      this.layoutCache = layout;
-    }
-
-    const { placed, quoteLines, totalLines } = layout;
-    const last = Math.max(0, totalLines - rows);
-    const activeLine = placed[Math.min(s.currentIndex, placed.length - 1)]?.line ?? 0;
-    const follow = Math.max(0, Math.min(last, activeLine - Math.floor(rows / 2)));
-    this.minScroll = -follow;
-    this.maxScroll = last - follow;
-    this.scroll = Math.max(this.minScroll, Math.min(this.maxScroll, this.scroll));
-    const top = follow + this.scroll;
-
-    for (let r = 0; r < rows; r++) {
-      if (quoteLines.has(top + r)) c.text(x, passageTop + r, '│', { fg: p.dim });
-    }
-    s.tokens.forEach((token, i) => {
-      const pos = placed[i];
-      const row = pos.line - top;
-      if (row < 0 || row >= rows) return;
-      let style: Style;
-      if (i === s.currentIndex) {
-        style = { fg: p.accent, attr: BOLD | UNDERLINE };
-      } else if (i < s.currentIndex) {
-        style = { fg: p.dim };
-      } else {
-        const attr = (token.heading || token.emphasis ? BOLD : 0) | (token.quote ? ITALIC : 0);
-        style = { fg: token.heading ? p.ink : p.body, ...(attr ? { attr } : {}) };
-      }
-      c.text(x + pos.col, passageTop + row, truncate(token.text, pos.max), style);
-    });
-
-    const footerY = area.y + area.h - footerHeight;
-    progress(c, x, footerY, w, ratio, p);
-    const wordStats = `${s.currentIndex} / ${s.tokens.length} words · ${Math.round(ratio * 100)}% complete`;
-    c.text(x, footerY + 1, truncate(wordStats, w), { fg: p.body });
-    const scrollHint = [top > 0 && '↑', top < last && '↓', last > 0 && 'more'].filter(Boolean).join(' ');
-    if (scrollHint) {
-      const hintW = textWidth(scrollHint);
-      if (textWidth(wordStats) + 2 + hintW <= w) c.text(x + w - hintW, footerY + 1, scrollHint, { fg: p.dim });
-    }
-    const paceStats = !s.playing && this.activeMs === 0
-      ? `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · Read aloud · Space`
-      : `${s.wpm} WPM · Auto-ramp ${s.autoRamp ? 'on' : 'off'} · ${time} active`;
-    c.text(x, footerY + 2, truncate(paceStats, w), { fg: p.accent });
+    const hint = this.text.draw(c, page.passage, tokens, currentIndex, p);
+    const ratio = tokens.length ? currentIndex / tokens.length : 0;
+    const pace = !s.playing && this.activeMs === 0 ? `${ramp} · Read aloud · Space` : `${ramp} · ${time} active`;
+    editorialFoot(c, page, p, `${currentIndex} / ${tokens.length} words · ${Math.round(ratio * 100)}% complete`, hint,
+      page.large ? pace : `${s.wpm} WPM · ${pace}`);
   }
 }

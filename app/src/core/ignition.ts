@@ -81,6 +81,8 @@ export interface IgnitionState {
   syncedBreaths: readonly number[];
   /** Absolute ms offsets of optional rhythm taps from the nearest breath onset. */
   tapOffsetsMs: readonly number[];
+  /** Signed ms offsets of optional taps recorded ONLY during unguided carry windows (- early, + late). */
+  carrySignedOffsetsMs: readonly number[];
   taps: number;
   lastTapSynced: boolean | null;
 }
@@ -88,7 +90,7 @@ export interface IgnitionState {
 export function createIgnitionState(sampleMode = false, mode: IgnitionMode = 'energize'): IgnitionState {
   return {
     mode, sampleMode, acknowledged: false, running: false, finished: false, elapsedMs: 0,
-    syncedBreaths: [], tapOffsetsMs: [], taps: 0, lastTapSynced: null,
+    syncedBreaths: [], tapOffsetsMs: [], carrySignedOffsetsMs: [], taps: 0, lastTapSynced: null,
   };
 }
 
@@ -243,28 +245,56 @@ export function ignitionBreathOnsets(sampleMode: boolean, mode: IgnitionMode = '
   return onsets;
 }
 
+/** True when the guide is hidden and all ticking breath counters/clocks should freeze cleanly. */
+export function ignitionCarrySilent(state: IgnitionState, view: IgnitionView = viewIgnition(state)): boolean {
+  return state.acknowledged && state.running && !state.finished && isBreathingSet(view.phase) && !view.guided;
+}
+
 export function tapIgnition(state: IgnitionState): IgnitionState {
-  if (!state.acknowledged || !state.running || state.finished || !isBreathingSet(viewIgnition(state).phase)) return state;
+  const view = viewIgnition(state);
+  if (!state.acknowledged || !state.running || state.finished || !isBreathingSet(view.phase)) return state;
   const onsets = ignitionBreathOnsets(state.sampleMode, state.mode);
   const lateWindow = state.mode === 'settle' ? SETTLE_INHALE1_MS / 2 : IGNITION_SYNC_LATE_MS;
   const breath = onsets.findIndex((onset) => (
     state.elapsedMs >= onset - IGNITION_SYNC_EARLY_MS && state.elapsedMs <= onset + lateWindow
   ));
   let nearestOffset = Infinity;
+  let signedOffset = 0;
   for (const onset of onsets) {
-    const d = Math.abs(state.elapsedMs - onset);
-    if (d < nearestOffset) nearestOffset = d;
+    const diff = state.elapsedMs - onset;
+    const d = Math.abs(diff);
+    if (d < nearestOffset) {
+      nearestOffset = d;
+      signedOffset = diff;
+    }
   }
   const tapOffsetsMs = Number.isFinite(nearestOffset) ? [...state.tapOffsetsMs, Math.round(nearestOffset)] : state.tapOffsetsMs;
-  if (breath < 0) return { ...state, taps: state.taps + 1, tapOffsetsMs, lastTapSynced: false };
+  const carrySignedOffsetsMs = !view.guided && Number.isFinite(nearestOffset)
+    ? [...(state.carrySignedOffsetsMs ?? []), Math.round(signedOffset)]
+    : (state.carrySignedOffsetsMs ?? []);
+  if (breath < 0) return { ...state, taps: state.taps + 1, tapOffsetsMs, carrySignedOffsetsMs, lastTapSynced: false };
   if (state.syncedBreaths.includes(breath)) return state;
-  return { ...state, taps: state.taps + 1, tapOffsetsMs, lastTapSynced: true, syncedBreaths: [...state.syncedBreaths, breath] };
+  return {
+    ...state,
+    taps: state.taps + 1,
+    tapOffsetsMs,
+    carrySignedOffsetsMs,
+    lastTapSynced: true,
+    syncedBreaths: [...state.syncedBreaths, breath],
+  };
 }
 
 export function ignitionMeanDriftMs(state: IgnitionState): number | null {
   if (state.tapOffsetsMs.length === 0) return null;
   const total = state.tapOffsetsMs.reduce((sum, v) => sum + v, 0);
   return Math.round(total / state.tapOffsetsMs.length);
+}
+
+/** Signed mean tempo drift in ms during unguided carry windows only (- early, + late). */
+export function ignitionCarryDriftMs(state: IgnitionState): number | null {
+  const arr = state.carrySignedOffsetsMs ?? [];
+  if (arr.length === 0) return null;
+  return Math.round(arr.reduce((sum, v) => sum + v, 0) / arr.length);
 }
 
 /** Whole seconds left in the prep count: 3, 2, 1. */
@@ -276,7 +306,11 @@ export function summarizeIgnition(state: IgnitionState, durationSec: number, ear
   const synced = state.syncedBreaths.filter((breath) => breath < breathsCompleted).length;
   const syncPct = breathsCompleted > 0 ? Math.round((synced / breathsCompleted) * 100) : 0;
   const driftMs = ignitionMeanDriftMs(state);
+  const carryDriftMs = ignitionCarryDriftMs(state);
   const modeLabel = state.mode === 'settle' ? 'Settle' : 'Energize';
+  const carryLabel = carryDriftMs === null ? null
+    : carryDriftMs === 0 ? 'carry on beat'
+      : `carry ${(Math.abs(carryDriftMs) / 1000).toFixed(2)}s ${carryDriftMs < 0 ? 'early' : 'late'}`;
   return {
     drillId: 'ignition',
     tier: state.mode,
@@ -287,9 +321,16 @@ export function summarizeIgnition(state: IgnitionState, durationSec: number, ear
         ? `${breathsCompleted} sigh${breathsCompleted === 1 ? '' : 's'}`
         : `${breathsCompleted} breath${breathsCompleted === 1 ? '' : 's'}`,
       state.mode === 'energize' && `${pressesCompleted} press${pressesCompleted === 1 ? '' : 'es'}`,
-      state.taps > 0 && driftMs !== null && `tempo drift ±${driftMs} ms`,
+      carryLabel ?? (state.taps > 0 && driftMs !== null && `tempo drift ±${driftMs} ms`),
       modeLabel,
     ].filter(Boolean).join(' · '),
-    metrics: { breathsCompleted, pressesCompleted, tapsInSync: synced, syncPct, completedPhases },
+    metrics: {
+      breathsCompleted,
+      pressesCompleted,
+      tapsInSync: synced,
+      syncPct,
+      completedPhases,
+      ...(carryDriftMs !== null ? { carryDriftMs } : {}),
+    },
   };
 }

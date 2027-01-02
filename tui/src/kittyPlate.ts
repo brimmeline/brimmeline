@@ -227,6 +227,7 @@ export class KittyPlateRenderer {
   private frameBuf: Uint8Array = new Uint8Array(0);
   private lastSignature = '';
   private active = false;
+  private lastEmitMs = 0;
 
   private ensureSteel(cols: number, rows: number, palette: Palette, opts?: RenderPixelOptions): SteelCache {
     const key = opts?.pixelWidth && opts?.pixelHeight
@@ -413,10 +414,17 @@ export class KittyPlateRenderer {
     const modeTag = sim.mode.kind === 'scatter' ? 'scatter' : `${sim.mode.n},${sim.mode.m}`;
     const sig = `${place.x},${place.y},${place.cols}x${place.rows}:${palette.name}:${modeTag}:${sim.steps}:${sim.settled ? 1 : 0}`;
     if (!force && this.active && sig === this.lastSignature) return '';
+    // Keep a single consistent DPI cap during motion and settle so grains stay sharp
+    // with zero blurry-to-crisp snap (and steel surface stays cached across frames).
+    const isSsh = Boolean(process.env.SSH_CONNECTION || process.env.SSH_TTY);
+    const minIntervalMs = isSsh ? 66 : 33;
+    const now = performance.now();
+    if (!force && this.active && !sim.settled && now - this.lastEmitMs < minIntervalMs) return '';
+    this.lastEmitMs = now;
     this.lastSignature = sig;
     this.active = true;
     const { rgb, width, height } = this.renderPixels(sim, place.cols, place.rows, palette, {
-      cap: sim.settled ? 1200 : 840,
+      cap: isSsh ? 640 : 960,
     });
     return encodeKittyRgb(rgb, width, height, place);
   }

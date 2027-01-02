@@ -166,7 +166,7 @@ test('60×20 Sync screen masks input, activates, toggles, syncs manually and con
   };
   press(app, '?');
   assert.match(page(), /U\s+sync & license/);
-  assert.match(page(), /C  Customize keys    \? \/ Esc to close/);
+  assert.match(page(), /C\s+customize keys\s+P\s+receipt \(on\)\s+\? \/ Esc\s+close/i);
   press(app, '?u' + key);
   assert.equal(app.screen.textInput, true);
   assert.match(page(), /offline by default/);

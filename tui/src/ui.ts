@@ -1,4 +1,4 @@
-import { BOLD, type Canvas, textWidth, truncate } from './ansi.ts';
+import { BOLD, type Canvas, type Style, textWidth, truncate, wrap } from './ansi.ts';
 import { DRILLS, type DrillId } from './core.ts';
 import type { Palette } from './theme.ts';
 
@@ -51,7 +51,7 @@ export function secondsLabel(sec: number): string {
 }
 
 export function wordmark(c: Canvas, x: number, y: number, p: Palette): number {
-  return c.text(x, y, 'B R I M M E L I N E', { fg: p.accent, attr: BOLD });
+  return c.text(x, y, 'BRIMMELINE', { fg: p.accent, attr: BOLD });
 }
 
 /** Small-caps section label followed by a hairline rule. */
@@ -113,22 +113,190 @@ export function progress(c: Canvas, x: number, y: number, w: number, fraction: n
   }
 }
 
-/** Top chrome: wordmark-ish title at left, status at right, hairline beneath. */
-export function header(c: Canvas, p: Palette, left: string, right = ''): void {
-  c.text(2, 0, '◖', { fg: p.accent });
-  const leftText = truncate(left, Math.max(12, c.width - 8 - Math.min(textWidth(right), Math.floor(c.width / 2))));
-  const end = c.text(4, 0, leftText, { fg: p.ink, attr: BOLD });
-  const rightText = truncate(right, Math.max(0, c.width - end - 4));
-  if (rightText) c.text(c.width - 2 - textWidth(rightText), 0, rightText, { fg: p.muted });
-  c.hline(0, 1, c.width, { fg: p.line });
+/** Quiet inline key hints (bright key + muted label, no filled pill spam). */
+export function quietHints(c: Canvas, area: Rect, items: readonly Hint[], p: Palette, primaryFirst = false): number {
+  let x = area.x;
+  let y = area.y;
+  items.forEach(([key, label], idx) => {
+    const isPrimary = primaryFirst && idx === 0;
+    const width = textWidth(key) + (isPrimary ? 2 : 0) + 1 + textWidth(label) + 2;
+    if (x > area.x && x + width > area.x + area.w) {
+      x = area.x;
+      y++;
+    }
+    if (y >= area.y + area.h) return;
+    if (isPrimary) {
+      x = keycap(c, x, y, key, p, true);
+      x = c.text(x + 1, y, label, { fg: p.body });
+    } else {
+      x = c.text(x, y, key, { fg: p.ink, attr: BOLD });
+      x = c.text(x + 1, y, label, { fg: p.muted });
+    }
+    x += 2;
+  });
+  return y - area.y + 1;
 }
 
-/** Bottom chrome: hairline then hints. Returns the first row used. */
-export function footer(c: Canvas, p: Palette, items: readonly Hint[]): number {
-  const rows = hintRows(c.width - 4, items);
+export function quietHintRows(width: number, items: readonly Hint[], primaryFirst = false): number {
+  let x = 0;
+  let rows = 1;
+  items.forEach(([key, label], idx) => {
+    const isPrimary = primaryFirst && idx === 0;
+    const w = textWidth(key) + (isPrimary ? 2 : 0) + 1 + textWidth(label) + 2;
+    if (x > 0 && x + w > width) {
+      rows++;
+      x = 0;
+    }
+    x += w;
+  });
+  return rows;
+}
+
+/** Centered Swiss monograph page measure inside generous margins. */
+export function folioBounds(canvasWidth: number, maxMeasure = 84): { x: number; w: number } {
+  const usable = Math.max(52, canvasWidth - 4);
+  const w = Math.min(usable, maxMeasure);
+  return { x: Math.floor((canvasWidth - w) / 2), w };
+}
+
+/* ------------------------- Golden-ratio page rhythm ----------------------- */
+
+export const PHI = (1 + Math.sqrt(5)) / 2;
+
+/** First content row beneath the header rule: 1, 2, 3, then 5 blank rows as the page grows by phi. */
+export function folioTop(height: number): number {
+  return 2 + (height < 24 ? 1 : height < 24 * PHI ? 2 : height < 24 * PHI ** 2 ? 3 : 5);
+}
+
+/** Blank rows above a block of height `h` that leave spare space split 38.2% above, 61.8% below. */
+export function phiOffset(room: number, h: number): number {
+  return Math.max(0, Math.round((room - h) / PHI ** 2));
+}
+
+/** Blank rows above a block: 0 none, then small, medium and large. */
+export type Gap = 0 | 1 | 2 | 3;
+export interface FlowBlock { h: number; gap?: Gap }
+
+/**
+ * Blank rows for the small, medium and large gaps, roomiest first. Spacious steps are
+ * consecutive Fibonacci numbers; each may fill only its share of the room, so the rest
+ * stays open margin. Tight steps give up small gaps before large ones.
+ */
+const RHYTHM: readonly (readonly [s: number, m: number, l: number, share: number])[] = [
+  [2, 3, 5, 1 / PHI],
+  [1, 2, 3, 1 / Math.sqrt(PHI)],
+  [1, 1, 2, 1],
+  [1, 1, 1, 1],
+  [0, 1, 1, 1],
+  [0, 0, 1, 1],
+  [0, 0, 0, Infinity],
+];
+
+/** Row offset of each block, in the roomiest rhythm that fits `room`, and the total height. */
+export function phiFlow(room: number, blocks: readonly FlowBlock[]): { ys: number[]; h: number } {
+  for (const [s, m, l, share] of RHYTHM) {
+    const gaps = [0, s, m, l];
+    let y = 0;
+    const ys = blocks.map(({ h, gap = 0 }, i) => {
+      if (i) y += gaps[gap];
+      const at = y;
+      y += h;
+      return at;
+    });
+    if (y <= room * share) return { ys, h: y };
+  }
+  throw new Error('unreachable');
+}
+
+export interface CardLine { text: string; style: Style; gap?: Gap; max?: number; optional?: boolean }
+
+/** Wrapped text lines in one phi flow. `top` is the preferred offset; a tall card moves up to fit. */
+export function phiCard(
+  c: Canvas, area: Rect, lines: readonly CardLine[], top?: number, align: 'center' | 'left' = 'center',
+): void {
+  const blocks = lines.filter(({ text }) => text).map((item) => {
+    let rows = textWidth(item.text) <= area.w ? [item.text] : wrap(item.text, area.w);
+    if (item.max && rows.length > item.max) {
+      rows = [...rows.slice(0, item.max - 1), truncate(rows.slice(item.max - 1).join(' '), area.w)];
+    }
+    return { ...item, rows, h: rows.length };
+  });
+  for (let i = blocks.length - 1; i >= 0 && blocks.reduce((sum, b) => sum + b.h, 0) > area.h; i--) {
+    if (blocks[i].optional) blocks.splice(i, 1);
+  }
+  const flow = phiFlow(area.h, blocks);
+  const y = area.y + Math.max(0, Math.min(top ?? phiOffset(area.h, flow.h), area.h - flow.h));
+  blocks.forEach(({ rows, style }, i) => rows.forEach((row, j) => {
+    const at = y + flow.ys[i] + j;
+    if (at >= area.y + area.h) return;
+    if (align === 'left') c.text(area.x, at, row, style, area.w);
+    else c.center(area.x, area.w, at, row, style);
+  }));
+}
+
+/** Persistent `BRIMMELINE vX.Y.Z` running header with booktabs heavy top rule (or drill progress rule). */
+export function folioHeader(
+  c: Canvas,
+  p: Palette,
+  x: number,
+  w: number,
+  version: string,
+  right = '',
+  progressFrac?: number,
+): void {
+  const brand = `BRIMMELINE`;
+  const ver = version ? ` v${version}` : '';
+  const bx = c.text(x, 0, brand, { fg: p.accent, attr: BOLD });
+  const end = ver && w >= 62 ? c.text(bx, 0, ver, { fg: p.dim }) : bx;
+  const maxRight = Math.max(0, x + w - end - 2);
+  if (right && maxRight > 0) {
+    const rightText = truncate(right, maxRight);
+    c.text(x + w - textWidth(rightText), 0, rightText, { fg: p.muted });
+  }
+  if (progressFrac !== undefined) {
+    const f = Math.max(0, Math.min(1, Number.isFinite(progressFrac) ? progressFrac : 0));
+    const filled = Math.round(w * f);
+    if (filled > 0) c.hline(x, 1, filled, { fg: p.accent }, '━');
+    if (filled < w) c.hline(x + filled, 1, w - filled, { fg: p.chartLink }, '─');
+  } else {
+    c.hline(x, 1, w, { fg: p.chartLink }, '━');
+  }
+}
+
+/** Light `booktabs` horizontal midrule beneath column headings. */
+export function booktabsMidrule(c: Canvas, x: number, y: number, w: number, p: Palette): void {
+  c.hline(x, y, w, { fg: p.chartLink }, '─');
+}
+
+/** Heavy `booktabs` horizontal bottomrule closing a table or monograph ledger. */
+export function booktabsBottomrule(c: Canvas, x: number, y: number, w: number, p: Palette): void {
+  c.hline(x, y, w, { fg: p.chartLink }, '━');
+}
+
+/** Quiet borderless typographic footer (no bottom rule, no fake keycaps). Returns the top blank separator row. */
+export function folioFooter(c: Canvas, p: Palette, x: number, w: number, items: readonly Hint[]): number {
+  const rows = quietHintRows(w, items, false);
   const top = c.height - rows;
-  c.hline(0, top - 1, c.width, { fg: p.line });
-  hints(c, { x: 2, y: top, w: c.width - 4, h: rows }, items, p);
+  quietHints(c, { x, y: top, w, h: rows }, items, p, false);
+  return top - 1;
+}
+
+/** Top chrome: wordmark-ish title at left, status at right, booktabs top rule beneath. */
+export function header(c: Canvas, p: Palette, left: string, right = ''): void {
+  const { x, w } = folioBounds(c.width, 84);
+  const leftText = truncate(left, Math.max(12, w - 2 - Math.min(textWidth(right), Math.floor(w / 2))));
+  const end = c.text(x, 0, leftText, { fg: left.startsWith('BRIMMELINE') ? p.accent : p.ink, attr: BOLD });
+  const rightText = truncate(right, Math.max(0, x + w - end - 2));
+  if (rightText) c.text(x + w - textWidth(rightText), 0, rightText, { fg: p.muted });
+  c.hline(x, 1, w, { fg: p.chartLink }, '━');
+}
+
+/** Bottom chrome: borderless quiet typographic hints anchored to the folio edge. Returns the blank row above hints. */
+export function footer(c: Canvas, p: Palette, items: readonly Hint[], primaryFirst = false): number {
+  const { x, w } = folioBounds(c.width, 84);
+  const rows = quietHintRows(w, items, primaryFirst);
+  const top = c.height - rows;
+  quietHints(c, { x, y: top, w, h: rows }, items, p, primaryFirst);
   return top - 1;
 }
 

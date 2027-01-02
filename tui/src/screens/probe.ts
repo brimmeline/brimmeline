@@ -6,7 +6,10 @@ import {
   type ProbeState, type ProbeSummary, type ProbeTrialResult,
 } from '../core.ts';
 import { bindingIndex, isChar, type Key } from '../input.ts';
-import { BIG_GLYPH_SIZE, bigGlyph, footer, header, type Hint, keycap } from '../ui.ts';
+import { drillHeader, drillTop } from './drillBase.ts';
+import { folioBounds, folioFooter, type Hint, phiCard } from '../ui.ts';
+
+const BAR_HEIGHT = 5;
 
 const TIMEOUT_MS = 1_500;
 const FEEDBACK_MS = 450;
@@ -93,58 +96,76 @@ export class ProbeScreen implements Screen {
     const right = !state ? '15 trials · ~25 s'
       : state.phase === 'finished' ? 'complete'
         : spec?.isPractice ? `practice ${trial + 1} of 3` : `trial ${trial - 2} of 12`;
-    header(c, p, title, right);
+    const folio = folioBounds(c.width, 84);
+    drillHeader(c, this.app, folio.x, folio.w, 'Reaction check · ' + right);
     const [left, rightKey] = this.kb.leftRight;
     const hints: Hint[] = !state
       ? [['Space', 'start'], ['S', 'skip check'], ['Esc', 'leave']]
       : state.phase === 'finished' ? [['Enter', 'continue']]
-        : [[left, 'L on the left'], [rightKey, 'R on the right'],
+        : [[left, 'left'], [rightKey, 'right'],
           [this.kb.leftRight.includes('S') ? '⌫' : 'S', 'skip'], ['Esc', 'leave']];
-    const top = footer(c, p, hints);
-    const midY = 2 + Math.floor((top - 2) / 2);
+    const top = folioFooter(c, p, folio.x, folio.w, hints);
     const w = c.width;
+    const fieldH = BAR_HEIGHT + 4;
+    // Trial pips, the response fields, their keys and the feedback line; every stage starts on the pips row.
+    const pipsY = Math.min(4 + drillTop(c, fieldH + 5), top - fieldH - 5);
+    const area = { ...folio, y: pipsY, h: top - pipsY };
+    const strong = { fg: p.ink, attr: BOLD };
+    const action = { fg: p.accent, attr: BOLD };
 
     if (!state) {
-      c.center(0, w, midY - 4, 'Two-choice reaction time', { fg: p.ink, attr: BOLD });
-      c.center(0, w, midY - 2, `Press ${left} when L appears on the left.`, { fg: p.body });
-      c.center(0, w, midY - 1, `Press ${rightKey} when R appears on the right.`, { fg: p.body });
-      c.center(0, w, midY + 1, 'Three practice trials, then twelve scored.', { fg: p.muted });
-      c.center(0, w, midY + 2, this.kind === 'probe-before'
-        ? 'Simple reaction time is a quick gauge of alertness.'
-        : 'Same test as before, so you can compare reaction times.', { fg: p.muted });
-      c.center(0, w, midY + 4, 'Space to start', { fg: p.accent, attr: BOLD });
+      phiCard(c, area, [
+        { text: title, style: { fg: p.muted } },
+        { text: 'Two-choice reaction time', style: strong },
+        { text: 'A vertical bar appears to the left or right of the center line.', style: { fg: p.body }, gap: 2 },
+        { text: `Press ${left} for left, ${rightKey} for right.`, style: { fg: p.body } },
+        { text: 'Three practice trials, then twelve scored.', style: { fg: p.muted }, gap: 2 },
+        { text: this.kind === 'probe-before'
+          ? 'Simple reaction time is a quick gauge of alertness.'
+          : 'Same test as before, so you can compare reaction times.', style: { fg: p.muted } },
+        { text: 'Space to start', style: action, gap: 3 },
+      ], 0);
       return;
     }
 
     if (state.phase === 'finished' && this.summary) {
       const sm = this.summary;
-      c.center(0, w, midY - 3, 'Reaction time recorded', { fg: p.ink, attr: BOLD });
       const median = sm.medianMs === null ? '—' : `${Math.round(sm.medianMs)} ms`;
       const iqr = sm.iqrMs === null ? '' : ` · IQR ${Math.round(sm.iqrMs)} ms`;
-      c.center(0, w, midY - 1, `Median ${median}${iqr} · accuracy ${Math.round(sm.accuracy * 100)}%`, { fg: p.accent, attr: BOLD });
-      if (sm.insufficient) c.center(0, w, midY + 1, 'Fewer than 4 valid hits — this check won’t be compared.', { fg: p.danger });
-      c.center(0, w, midY + 3, 'Enter to continue', { fg: p.muted });
+      phiCard(c, area, [
+        { text: 'Reaction time recorded', style: strong },
+        { text: `Median ${median}${iqr} · accuracy ${Math.round(sm.accuracy * 100)}%`, style: action, gap: 2 },
+        { text: sm.insufficient ? 'Fewer than 4 valid hits — this check won’t be compared.' : '', style: { fg: p.danger }, gap: 2 },
+        { text: 'Enter to continue', style: { fg: p.muted }, gap: 3 },
+      ], 0);
       return;
     }
 
-    // Two response fields and the stimulus.
-    const fieldW = Math.min(30, Math.floor((w - 12) / 2));
-    const fieldH = BIG_GLYPH_SIZE.h + 4;
-    const fy = midY - Math.floor(fieldH / 2);
-    const lx = Math.floor(w / 2) - fieldW - 4;
-    const rx = Math.floor(w / 2) + 4;
+    // Center line, flanking vertical stimulus positions, and key labels.
+    const centerX = Math.floor(w / 2);
+    const offset = Math.min(18, Math.max(10, Math.floor(folio.w * 0.24)));
+    const leftBarX = centerX - offset;
+    const rightBarX = centerX + offset;
+    const fieldW = Math.min(20, Math.max(10, offset - 2));
+    const lx = leftBarX - Math.floor(fieldW / 2);
+    const rx = rightBarX - Math.floor(fieldW / 2);
+    const fy = pipsY + 2;
+    const barY = fy + 2;
     const fb = this.feedback && this.feedback.until > now ? this.feedback.result : null;
     const fbColor = fb ? (fb.status === 'correct' ? p.good : p.danger) : p.line;
-    c.box(lx, fy, fieldW, fieldH, { fg: fb?.side === 'left' ? fbColor : p.line });
-    c.box(rx, fy, fieldW, fieldH, { fg: fb?.side === 'right' ? fbColor : p.line });
-    keycap(c, lx + Math.floor(fieldW / 2) - 1, fy + fieldH, left, p);
-    keycap(c, rx + Math.floor(fieldW / 2) - 1, fy + fieldH, rightKey, p);
+    if (fb?.side) c.hline(fb.side === 'left' ? lx : rx, fy + fieldH - 1, fieldW, { fg: fbColor });
+    c.center(lx, fieldW, fy + fieldH, left, { fg: p.ink, attr: BOLD });
+    c.center(rx, fieldW, fy + fieldH, rightKey, { fg: p.ink, attr: BOLD });
 
+    // Quiet vertical center fixation line.
+    for (let dy = 0; dy < BAR_HEIGHT; dy++) {
+      c.set(centerX, barY + dy, '│', { fg: p.chartLink });
+    }
     if (state.phase === 'stimulus' && spec) {
-      const x = (spec.side === 'left' ? lx : rx) + Math.floor((fieldW - BIG_GLYPH_SIZE.w) / 2);
-      bigGlyph(c, x, fy + 2, spec.symbol, p.ink);
-    } else {
-      c.set(Math.floor(w / 2) - 1, midY, '+', { fg: p.muted, attr: BOLD });
+      const bx = spec.side === 'left' ? leftBarX : rightBarX;
+      for (let dy = 0; dy < BAR_HEIGHT; dy++) {
+        c.set(bx, barY + dy, '█', { fg: p.ink, attr: BOLD });
+      }
     }
     if (state.phase === 'paused') c.center(0, w, fy + fieldH + 2, 'Paused · Space to resume', { fg: p.accent });
     if (fb) {
@@ -158,6 +179,6 @@ export class ProbeScreen implements Screen {
       const result = state.results[i];
       return result ? (result.status === 'correct' ? '●' : '×') : i === state.trialIndex ? '◉' : t.isPractice ? '·' : '○';
     }).join(' ');
-    c.center(0, w, fy - 2, pips, { fg: p.muted });
+    c.center(0, w, pipsY, pips, { fg: p.muted });
   }
 }

@@ -39,8 +39,8 @@ function history(t: TestContext, sessions: SessionRecord[]) {
     const page = canvasToString(c, false);
     const rows = page.split('\n');
     assert.equal(app.screen.nextFrame(0), null);
-    assert.match(rows[2], /← →.*Sessions.*Reaction.*Routines/);
-    assert.equal(rows[18], '─'.repeat(60), page);
+    assert.match(rows[2], /Sessions\s+Reaction\s+Routines/);
+    assert.equal(rows[18].trim(), '', page);
     assert.match(rows[19], /^\s*(↑↓\s+scroll\s+PgUp\/PgDn\s+page\s+)?Esc\s+back\s+T\s+theme$/, page);
     return page;
   };
@@ -105,9 +105,9 @@ test('60×20 Reaction takes latest six measured pairs and Routines shows full st
   sessions[122].probeAfter = null;
   const show = history(t, sessions);
   const chart = show(right);
-  assert.match(chart, /621→596 ms −25[\s\S]*616→591 ms −25/);
-  assert.equal(chart.match(/→\d+ ms/g)?.length, 6);
-  assert.doesNotMatch(chart, /SAMPLE|500→|615→/);
+  assert.match(chart, /621\s+596\s+−25[\s\S]*616\s+591\s+−25/);
+  assert.equal(chart.match(/\d{3}\s+\d{3}\s+−25/g)?.length, 6);
+  assert.doesNotMatch(chart, /SAMPLE|500\s+475|615\s+590/);
   const stats = show(right);
   for (const routine of ROUTINES) assert.ok(stats.includes(routine.name));
   assert.match(stats, /Runs\s+Ready ↑\s+Measured\s+Median Δ/);
@@ -131,4 +131,12 @@ test('mixed-height pages account for wrapped labels and repeated keys between fr
   assert.ok(first.includes(DRILLS['velocity-rush'].name));
   assert.match(show(pgDn + pgDn), /9–12 of 18/);
   assert.equal(show(pgUp + pgUp), first);
+});
+
+test('Reaction adds an oldest-to-newest trend once two pairs exist and no screen draws a box', t => {
+  const trend = /After trend\s+▁\s+.*█\s+475–480 ms/;
+  assert.doesNotMatch(history(t, [record(0)])(right), /After trend/);
+  const show = history(t, [record(0), record(5)]);
+  assert.match(show(right), trend);
+  for (const page of [show(), show(right), show(right)]) assert.doesNotMatch(page, /[│┌┐└┘┏┓┗┛]/);
 });

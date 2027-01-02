@@ -2,7 +2,8 @@ import { BOLD, type Canvas } from '../ansi.ts';
 import type { App, Screen } from '../app.ts';
 import { describeRunPlan, resolveKeybindings } from '../core.ts';
 import { isChar, navigationKey, type Key } from '../input.ts';
-import { footer, header, keycap } from '../ui.ts';
+import { folioBounds, folioFooter, keycap, phiFlow, phiOffset } from '../ui.ts';
+import { shellHeader } from './history.ts';
 
 export const READINESS_LABELS = ['Foggy', 'Slow', 'Steady', 'Clear', 'Sharp'] as const;
 
@@ -50,11 +51,13 @@ export class ReadinessScreen implements Screen {
   render(c: Canvas): void {
     const p = this.app.palette;
     const run = this.app.run;
-    header(c, p, run ? describeRunPlan(run.routineId, run.plannedDrills) : 'Session', 'before you start');
-    const top = footer(c, p, [['1-5 / ←→', 'rate'], ['Enter', this.selected ? 'confirm' : 'skip'], ['Esc', 'leave']]);
-    const mid = Math.floor(top / 2);
-    c.center(0, c.width, mid - 3, 'How ready do you feel right now?', { fg: p.ink, attr: BOLD });
-    c.center(0, c.width, mid - 2, 'Saved so you can compare how you feel afterward.', { fg: p.muted });
-    readinessScale(c, this.app, mid, this.selected);
+    const { x, w } = folioBounds(c.width);
+    shellHeader(c, p, x, w, this.app.version, run ? describeRunPlan(run.routineId, run.plannedDrills) : 'Before you start');
+    const top = folioFooter(c, p, x, w, [['1-5 / ←→', 'rate'], ['Enter', this.selected ? 'confirm' : 'skip'], ['Esc', 'leave']]);
+    const { ys: [promptY, noteY, scaleY], h } = phiFlow(top - 3, [{ h: 1 }, { h: 1 }, { h: 2, gap: 3 }]);
+    const y = 3 + phiOffset(top - 3, h);
+    c.center(0, c.width, y + promptY, 'How ready do you feel right now?', { fg: p.ink, attr: BOLD });
+    c.center(0, c.width, y + noteY, 'Saved so you can compare how you feel afterward.', { fg: p.muted });
+    readinessScale(c, this.app, y + scaleY, this.selected);
   }
 }

@@ -6,9 +6,14 @@
  * no timer is armed at all, so an idle Brimmeline costs 0% CPU.
  */
 import { randomUUID } from 'node:crypto';
-import { BOLD, Canvas, DiffRenderer, TERM } from './ansi.ts';
-import { drawPlate, PLATE_PARTICLES, PlateSim } from './braillePlate.ts';
+import { BOLD, Canvas, detectColorMode, DiffRenderer, TERM } from './ansi.ts';
+import { PLATE_PARTICLES, PlateSim } from './braillePlate.ts';
 import { KITTY_PARTICLES, KittyPlateRenderer, type KittyPlateRect } from './kittyPlate.ts';
+import {
+  buildCompactReceiptLines, drawPlateCrop, drawStyledPlate, loadTuiPrefs, nextPlateStyle,
+  type PlateStyle, saveTuiPrefs, type TuiPrefs,
+} from './plateGlyphs.ts';
+import { PreviewScreen } from './screens/preview.ts';
 import {
   appendSession, completeDrill, completeProbe, createRun, currentStage, finishEarly, loadLicense, loadPreferences, loadSessions,
   resolveTheme, savePreferences, toRecord, tooShortForMeasure,
@@ -37,6 +42,7 @@ export interface Screen {
   /** Milliseconds until this screen next needs a frame, or null when static. */
   nextFrame(now: number): number | null;
   /** Last chance to persist work when the app quits. */
+  onBlur?(): void;
   onQuit?(): void;
 }
 
@@ -48,18 +54,25 @@ export interface AppOptions extends SyncOptions {
   theme?: 'dark' | 'light';
   /** Render the Chladni plate via Kitty Graphics Protocol when supported. */
   kittyPlate?: boolean;
+  /** Terminal-native glyph style when drawing the text plate (dots, braille, sparse, ascii). */
+  plateStyle?: PlateStyle;
   /** Optional headless frame sink (used by the Rex non-terminal block worker). */
   onFrame?: (canvas: Canvas, meta: { bg: number; settled: boolean; screen: string }) => void;
 }
 
 const MIN_W = 60;
 const MIN_H = 20;
-const PLATE_FRAME_MS = 33;
+const PLATE_FRAME_MS = process.env.SSH_CONNECTION || process.env.SSH_TTY ? 33 : 16;
 
 export class App {
   readonly storage: FileStorage;
   readonly version: string;
   readonly plate: PlateSim;
+  tuiPrefs: TuiPrefs;
+  get plateStyle(): PlateStyle {
+    return this.tuiPrefs.plateStyle === 'pixel' && !this.kitty ? 'dots' : this.tuiPrefs.plateStyle;
+  }
+  get supportsRetinaPlate(): boolean { return this.kitty !== null; }
   palette: Palette;
   prefs: UserPreferences;
   run: Run | null = null;
@@ -68,17 +81,25 @@ export class App {
   syncBusy = false;
   private syncPending = false;
   private readonly syncOptions: SyncOptions;
+  private exitPrint = '';
 
   private readonly input: NodeJS.ReadStream;
   private readonly output: NodeJS.WriteStream;
   private readonly onFrame?: AppOptions['onFrame'];
-  private readonly renderer = new DiffRenderer();
+  private readonly renderer = new DiffRenderer(detectColorMode());
   private readonly kitty: KittyPlateRenderer | null;
   private readonly launcher: LauncherScreen;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private immediate: ReturnType<typeof setImmediate> | null = null;
-  private plateShown = false;
-  private plateDrawnThisFrame = false;
+  private visiblePlate: PlateSim | null = null;
+  private suspended = false;
+  private draining = false;
+  private pendingPaste = '';
+  private escapeTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly onDrain = () => {
+    this.draining = false;
+    this.requestFrame();
+  };
   private plateRect: KittyPlateRect | null = null;
   private plateClock: number | null = null;
   private running = false;
@@ -89,13 +110,17 @@ export class App {
     this.requestFrame();
   };
 
-  constructor({ storage, version, input, output, theme, fetchImpl, onFrame, kittyPlate = false }: AppOptions) {
+  constructor({ storage, version, input, output, theme, fetchImpl, onFrame, kittyPlate = false, plateStyle }: AppOptions) {
     this.syncOptions = { fetchImpl };
     this.storage = storage;
     this.version = version;
     this.input = input;
     this.output = output;
     this.onFrame = onFrame;
+    this.tuiPrefs = loadTuiPrefs(storage);
+    if (plateStyle !== undefined) {
+      this.tuiPrefs = { ...this.tuiPrefs, plateStyle };
+    }
     this.kitty = kittyPlate && !onFrame ? new KittyPlateRenderer() : null;
     this.plate = new PlateSim({
       seed: (Date.now() >>> 0) || 7,
@@ -108,20 +133,109 @@ export class App {
     this.screen = this.launcher;
   }
 
+  /** Cycle plate shader style (including Retina pixel mode when supported) and persist choice. */
+  cyclePlateStyle(delta = 1): void {
+    const next = nextPlateStyle(this.plateStyle, delta, this.kitty !== null);
+    this.tuiPrefs = { ...this.tuiPrefs, plateStyle: next };
+    saveTuiPrefs(this.storage, this.tuiPrefs);
+    this.kitty?.invalidate();
+    this.renderer.invalidate();
+    this.requestFrame();
+  }
+
+  toggleReceiptOnQuit(): boolean {
+    this.tuiPrefs = { ...this.tuiPrefs, receiptOnQuit: !this.tuiPrefs.receiptOnQuit };
+    saveTuiPrefs(this.storage, this.tuiPrefs);
+    if (!this.tuiPrefs.receiptOnQuit) this.exitPrint = '';
+    this.requestFrame();
+    return this.tuiPrefs.receiptOnQuit;
+  }
+
+  /** Queue a clean scrollback keepsake to print immediately after leaving alternate screen. */
+  setExitPrint(text: string): void {
+    this.exitPrint = text;
+  }
+
+  /** Record a completed session's privacy-clean 4-line stamp for scrollback on quit. */
+  queueSessionReceipt(record: SessionRecord): void {
+    if (!this.tuiPrefs.receiptOnQuit) {
+      this.exitPrint = '';
+      return;
+    }
+    const fmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const when = Number.isFinite(Date.parse(record.completedAtIso))
+      ? fmt.format(new Date(record.completedAtIso))
+      : record.completedAtIso;
+    const drillIds = record.drillSummaries.filter((d) => !d.earlyExit).map((d) => d.drillId);
+    const partialIds = record.drillSummaries.filter((d) => d.earlyExit).map((d) => d.drillId);
+    const totalSec = record.drillSummaries.reduce((sum, d) => sum + d.durationSec, 0);
+    const lines = buildCompactReceiptLines({
+      completedAtLabel: when,
+      drillIds,
+      partialIds,
+      totalSec,
+      includeMetrics: false,
+      wordmarkCase: 'caps',
+    });
+    this.exitPrint = '\n' + lines.join('\n') + '\n\n';
+  }
+
   /* ------------------------------ lifecycle ------------------------------ */
 
   start(): void {
     this.running = true;
+    this.enterTerminal();
+    this.autoSync();
+  }
+
+  private write(data: string): void {
+    if (!this.output.write(data)) {
+      this.draining = true;
+      this.output.once('drain', this.onDrain);
+    }
+  }
+
+  private enterTerminal(): void {
     if (!this.onFrame) {
-      this.output.write(TERM.altScreenOn + TERM.hideCursor + TERM.wrapOff + TERM.clear);
+      this.write(TERM.altScreenOn + TERM.hideCursor + TERM.wrapOff + TERM.clear + TERM.pasteOn + TERM.focusOn);
       if (this.input.isTTY) this.input.setRawMode(true);
       this.input.setEncoding('utf8');
       this.input.on('data', this.onData);
       this.input.resume();
       this.output.on('resize', this.onResize);
     }
-    this.autoSync();
-    this.requestFrame();
+    this.onResize();
+  }
+
+  private leaveTerminal(): void {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.immediate) clearImmediate(this.immediate);
+    if (this.escapeTimer) clearTimeout(this.escapeTimer);
+    this.escapeTimer = null;
+    this.pendingPaste = '';
+    this.timer = this.immediate = null;
+    this.plateClock = null;
+    if (this.onFrame) return;
+    this.input.off('data', this.onData);
+    this.output.off('resize', this.onResize);
+    this.output.off('drain', this.onDrain);
+    this.draining = false;
+    if (this.input.isTTY) this.input.setRawMode(false);
+    this.input.pause();
+    const cleared = this.kitty?.clear() ?? '';
+    this.output.write(cleared + TERM.pasteOff + TERM.focusOff + TERM.reset + TERM.wrapOn + TERM.showCursor + TERM.altScreenOff);
+  }
+
+  suspend(): void {
+    if (!this.running || this.suspended) return;
+    this.suspended = true;
+    this.leaveTerminal();
+  }
+
+  resume(): void {
+    if (!this.running || !this.suspended) return;
+    this.suspended = false;
+    this.enterTerminal();
   }
 
   /** Restore the terminal exactly as we found it. Safe to call more than once. */
@@ -133,16 +247,13 @@ export class App {
     } catch {
       // Never let a persistence error leave the terminal in raw mode.
     }
-    if (this.timer) clearTimeout(this.timer);
-    if (this.immediate) clearImmediate(this.immediate);
+    if (!this.suspended) this.leaveTerminal();
     if (!this.onFrame) {
-      this.input.off('data', this.onData);
-      this.output.off('resize', this.onResize);
-      if (this.input.isTTY) this.input.setRawMode(false);
-      this.input.pause();
       if (this.input !== process.stdin) this.input.destroy();
-      const cleared = this.kitty?.clear() ?? '';
-      this.output.write(cleared + TERM.reset + TERM.wrapOn + TERM.showCursor + TERM.altScreenOff);
+      if (this.exitPrint) {
+        this.output.write(this.exitPrint);
+        this.exitPrint = '';
+      }
     }
   }
 
@@ -162,7 +273,7 @@ export class App {
   /* ------------------------------- frames -------------------------------- */
 
   requestFrame(): void {
-    if (!this.running || this.immediate) return;
+    if (!this.running || this.suspended || this.draining || this.immediate) return;
     this.immediate = setImmediate(() => {
       this.immediate = null;
       this.frame();
@@ -170,30 +281,38 @@ export class App {
   }
 
   show(screen: Screen): void {
+    this.visiblePlate = null;
+    this.plateClock = null;
     this.screen = screen;
     this.requestFrame();
   }
 
   /** Screens call this to place the live plate; the app keeps it simulating while visible. */
-  drawPlate(c: Canvas, x: number, y: number, cols: number, rows: number): void {
-    this.plateDrawnThisFrame = true;
-    if (this.kitty) {
+  drawPlate(c: Canvas, x: number, y: number, cols: number, rows: number, sim = this.plate): void {
+    this.visiblePlate = sim;
+    if (this.kitty && this.plateStyle === 'pixel' && sim === this.plate) {
       this.plateRect = { x, y, cols, rows };
       return;
     }
-    drawPlate(c, this.plate, x, y, cols, rows, this.palette);
+    drawStyledPlate(c, sim, x, y, cols, rows, this.palette, this.plateStyle);
+  }
+
+  /** Draw the magnified 3-row (2,1) crossing crop for narrow 80×24 terminals. */
+  drawPlateStrip(c: Canvas, x: number, y: number, cols: number, rows: number): void {
+    this.visiblePlate = this.plate;
+    drawPlateCrop(c, this.plate, x, y, cols, rows, this.palette, this.plateStyle);
   }
 
   private frame(): void {
-    if (!this.running) return;
+    if (!this.running || this.suspended || this.draining) return;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
     const now = performance.now();
 
-    if (this.plateShown && !this.plate.settled) {
-      this.plate.advance(this.plateClock === null ? 0 : now - this.plateClock);
+    if (this.visiblePlate && !this.visiblePlate.settled) {
+      this.visiblePlate.advance(this.plateClock === null ? 0 : now - this.plateClock);
       this.plateClock = now;
     } else {
       this.plateClock = null;
@@ -201,7 +320,7 @@ export class App {
 
     const p = this.palette;
     const c = new Canvas(this.width, this.height, p.bg, p.ink);
-    this.plateDrawnThisFrame = false;
+    this.visiblePlate = null;
     this.plateRect = null;
     if (c.width < MIN_W || c.height < MIN_H) {
       c.center(0, c.width, Math.floor(c.height / 2) - 1, 'Brimmeline needs a little more room.', { fg: p.ink, attr: BOLD });
@@ -209,33 +328,32 @@ export class App {
     } else {
       this.screen.render(c, now);
     }
-    this.plateShown = this.plateDrawnThisFrame;
     if (this.onFrame) {
-      this.onFrame(c, { bg: p.bg, settled: this.plate.settled, screen: this.screen.constructor.name });
+      this.onFrame(c, { bg: p.bg, settled: (this.visiblePlate ?? this.plate).settled, screen: this.screen.constructor.name });
     } else {
       const out = this.renderer.frame(c);
       if (this.kitty) {
         if (!this.plateRect) {
           const cleared = this.kitty.clear();
           const combined = cleared + out;
-          if (combined) this.output.write(combined);
+          if (combined) this.write(combined);
         } else {
           const fullRepaint = out.includes(TERM.clear);
           if (fullRepaint) this.kitty.invalidate();
           const img = this.kitty.frame(this.plate, this.plateRect, p, fullRepaint);
           const combined = out + img;
-          if (combined) this.output.write(combined);
+          if (combined) this.write(combined);
         }
       } else if (out) {
-        this.output.write(out);
+        this.write(out);
       }
     }
-    this.schedule(now);
+    if (!this.draining) this.schedule(now);
   }
 
   private schedule(now: number): void {
     let delay = this.screen.nextFrame(now);
-    if (this.plateShown && !this.plate.settled) delay = delay === null ? PLATE_FRAME_MS : Math.min(delay, PLATE_FRAME_MS);
+    if (this.visiblePlate && !this.visiblePlate.settled) delay = delay === null ? PLATE_FRAME_MS : Math.min(delay, PLATE_FRAME_MS);
     if (delay === null) return; // idle: no timers, no CPU
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -248,6 +366,27 @@ export class App {
   /** Dispatch a parsed Key directly (used by the Rex block worker). */
   dispatchKey(k: Key, now = performance.now()): void {
     if (!this.running) return;
+    if (k.name === 'paste') {
+      const target = this.screen;
+      if (!target.textInput) return;
+      for (const ch of k.ch) {
+        if (!this.running || target !== this.screen || !target.textInput) break;
+        if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(ch)) continue;
+        target.key({ name: 'char', ch, ctrl: false, alt: false }, now);
+      }
+      this.requestFrame();
+      return;
+    }
+    if (k.name === 'blur') {
+      this.screen.onBlur?.();
+      this.requestFrame();
+      return;
+    }
+    if (k.name === 'focus') return;
+    if (isCtrl(k, 'z') && !this.onFrame && process.platform !== 'win32') {
+      process.kill(process.pid, 'SIGTSTP');
+      return;
+    }
     if (isCtrl(k, 'c')) {
       this.quit();
       return;
@@ -268,19 +407,31 @@ export class App {
 
   private handleInput(data: string): void {
     const now = performance.now();
-    for (const k of parseKeys(data)) {
-      if (!this.running) return;
-      if (isCtrl(k, 'c')) {
-        this.quit();
-        return;
+    // Either bracketed paste marker can straddle stdin chunks.
+    if (this.escapeTimer) clearTimeout(this.escapeTimer);
+    this.escapeTimer = null;
+    data = this.pendingPaste + data;
+    this.pendingPaste = '';
+    const opener = '\x1b[200~';
+    const start = data.lastIndexOf(opener);
+    if (start > data.lastIndexOf('\x1b[201~')) {
+      this.pendingPaste = data.slice(start);
+      data = data.slice(0, start);
+    } else {
+      const esc = data.lastIndexOf('\x1b');
+      if (esc >= 0 && opener.startsWith(data.slice(esc))) {
+        this.pendingPaste = data.slice(esc);
+        data = data.slice(0, esc);
+        // A standalone Escape must still reach the screen.
+        this.escapeTimer = setTimeout(() => {
+          this.escapeTimer = null;
+          const pending = this.pendingPaste;
+          this.pendingPaste = '';
+          for (const k of parseKeys(pending)) this.dispatchKey(k);
+        }, 30);
       }
-      if (isCtrl(k, 't') || (!this.screen.textInput && !this.screen.capturesT && k.name === 'char' && !k.ctrl && !k.alt && k.ch === 't')) {
-        this.toggleTheme();
-        continue;
-      }
-      this.screen.key(k, now);
     }
-    this.requestFrame();
+    for (const k of parseKeys(data)) this.dispatchKey(k, now);
   }
 
   toggleTheme(): void {
@@ -352,8 +503,13 @@ export class App {
     }
   }
 
-  openZen(): void {
-    this.show(new ZenScreen(this));
+  openZen(plate?: PlateSim, returnTo?: Screen): void {
+    this.show(new ZenScreen(this, plate, returnTo));
+  }
+
+  openPreview(): void {
+    this.preferGlyphs = true;
+    this.show(new PreviewScreen(this));
   }
 
   openHistory(): void {
@@ -431,6 +587,7 @@ export class App {
   recordRun(run: Run, readinessAfter: number | null): { record: SessionRecord; sessions: SessionRecord[] } {
     const record = toRecord(run, readinessAfter, 'keyboard', { nowIso: () => new Date().toISOString() }, 'tui');
     const sessions = appendSession(this.storage, record);
+    this.queueSessionReceipt(record);
     this.autoSync();
     if (this.run === run) this.run = null;
     return { record, sessions };

@@ -8,10 +8,15 @@ import {
 import { getDivergenceTable } from '../divergence.ts';
 import { isPrintable, type Key } from '../input.ts';
 import type { Palette } from '../theme.ts';
-import { clock, type Hint, progress, type Rect } from '../ui.ts';
-import { DrillScreen } from './drillBase.ts';
+import { clock, type FlowBlock, type Hint, phiCard, type Rect } from '../ui.ts';
+import { drillFlow, DrillScreen, stageTop } from './drillBase.ts';
 
 const ROUNDS = ['Category', 'Unrelated words', 'Ideas'];
+
+/** Totals, round, prompt, input bar, cue, entered words. */
+const STAGE: readonly FlowBlock[] = [
+  { h: 1 }, { h: 1, gap: 3 }, { h: 2, gap: 1 }, { h: 1, gap: 2 }, { h: 1, gap: 2 }, { h: 3, gap: 2 },
+];
 
 const RAIL_WIDTH = 17;
 const railCell = (distance: number) => Math.round(distance / 100 * (RAIL_WIDTH - 1));
@@ -96,6 +101,12 @@ export class BabbleBurstDrill extends DrillScreen {
     return (s.round + 1) * s.roundMs - s.elapsedMs;
   }
 
+  protected progressFraction(now: number): number | undefined {
+    const s = this.state;
+    if (s.phase === 'idle' || s.phase === 'beat') return undefined;
+    return 1 - this.remaining(now) / (s.phase === 'grace' ? BABBLE_GRACE_MS : s.roundMs);
+  }
+
   status(now: number): string {
     const prefix = this.state.phase === 'grace' ? 'Finish in ' : '';
     return prefix + clock(this.remaining(now));
@@ -125,103 +136,114 @@ export class BabbleBurstDrill extends DrillScreen {
     return true;
   }
 
-  body(c: Canvas, area: Rect, now: number): void {
+  body(c: Canvas, area: Rect): void {
     const p = this.app.palette;
     const s = this.state;
     const w = Math.min(76, area.w);
     const x = area.x + Math.floor((area.w - w) / 2);
-    const y = area.y;
+    const page = { ...area, x, w };
+    const top = stageTop(c, STAGE);
+    const rates = ROUNDS.map((_, i) => `R${i + 1} ${babbleRoundCadence(s, i) || '—'}/min`);
+    const totals = `${s.entries.length} total   ·   ${rates.join('   ')}`;
+    if (this.finished()) return this.drawResults(c, page, top, totals);
+
     const beat = s.phase === 'beat';
     const round = beat ? s.round + 1 : s.round;
-    const duration = s.phase === 'grace' ? BABBLE_GRACE_MS : s.roundMs;
-    if (!beat) progress(c, x, y, w, this.remaining(now) / duration, p);
-    const rates = ROUNDS.map((_, i) => `R${i + 1} ${babbleRoundCadence(s, i) || '—'}/min`);
-    c.center(x, w, y + 1, `${s.entries.length} total   ·   ${rates.join('   ')}`, { fg: p.body });
-
-    if (this.finished()) {
-      const jumps = s.entries.filter(entry => entry.round === 1).map(entry => entry.text);
-      const { score, scoredCount, farthestPair } = scoreDivergence(getDivergenceTable(), jumps);
-      if (score !== null) {
-        const label = `Semantic distance ${score}/100 · ${scoredCount} words`;
-        const pair = farthestPair ? ` · Farthest: ${farthestPair.a} ↔ ${farthestPair.b}` : '';
-        c.center(x, w, y + 2, textWidth(label + pair) <= w ? label + pair : label, { fg: p.good, attr: BOLD });
-      }
-      else c.center(x, w, y + 2, 'Needs 3+ Round 2 words in the built-in 40k dictionary.', { fg: p.muted });
-      const ideas = babbleRoundThreeText(s);
-      const lines: string[] = [];
-      for (const idea of ideas.split('\n')) {
-        const chars = [...idea];
-        for (let i = 0; i < chars.length; i += w - 2) {
-          lines.push((i ? '  ' : '· ') + chars.slice(i, i + w - 2).join(''));
-        }
-      }
-      const rows = area.h - 5;
-      this.maxScroll = Math.max(0, lines.length - rows);
-      this.scroll = Math.min(this.scroll, this.maxScroll);
-      c.center(x, w, y + 3, 'Round 3 · Open angles' + (this.maxScroll ? '   ↑ ↓ scroll' : ''), { fg: p.accent, attr: BOLD });
-      c.center(x, w, y + 4, s.prompts[2], { fg: p.body });
-      lines.slice(this.scroll, this.scroll + rows).forEach((line, i) => c.text(x, y + 5 + i, line, { fg: p.ink }));
-      if (!ideas) c.center(x, w, y + 6, 'No entries this round', { fg: p.muted });
-      return;
-    }
-
-    const last = s.entries.at(-1);
     const title = `${beat ? 'Next · ' : ''}Round ${round + 1} · ${ROUNDS[round]}`;
-    c.center(x, w, y + 3, title, { fg: p.body });
     const prompt = round === 1
       ? 'Start with any word, then enter words as different in meaning as possible from all words entered so far.'
       : s.prompts[round];
     if (beat) {
-      let by = y + 4;
-      for (const ln of wrap(prompt, w)) c.center(x, w, by++, ln, { fg: p.accent, attr: BOLD });
-      by++;
-      if (round === 1 && getDivergenceTable()) {
-        for (const ln of wrap('No link to Round 1 — pick any word to start. Scored 0–100 by comparing every word against every other Round 2 word (40k offline dictionary).', w)) {
-          c.center(x, w, by++, ln, { fg: p.body });
-        }
-      } else {
-        const sub = round === 1
-          ? 'No link to Round 1 — pick any word to start, then keep each new word unrelated to all earlier ones.'
-          : 'Any idea counts. Start thinking now.';
-        for (const ln of wrap(sub, w)) c.center(x, w, by++, ln, { fg: p.body });
-      }
-      c.center(x, w, by + 1, 'Space to continue', { fg: p.accent, attr: BOLD });
-      return;
+      const detail = round !== 1 ? 'Any idea counts. Start thinking now.'
+        : getDivergenceTable()
+          ? 'No link to Round 1 — pick any word to start. Scored 0–100 by comparing every word against every other Round 2 word (40k offline dictionary).'
+          : 'No link to Round 1 — pick any word to start, then keep each new word unrelated to all earlier ones.';
+      return phiCard(c, page, [
+        { text: totals, style: { fg: p.muted } },
+        { text: title, style: { fg: p.body }, gap: 3 },
+        { text: prompt, style: { fg: p.accent, attr: BOLD }, gap: 1 },
+        { text: detail, style: { fg: p.body }, gap: 2 },
+        { text: 'Space to continue', style: { fg: p.accent, attr: BOLD }, gap: 2 },
+      ], top);
     }
 
     const promptLines = wrap(prompt, w).slice(0, 2);
-    promptLines.forEach((ln, i) => c.center(x, w, y + 4 + i, ln, { fg: p.accent, attr: BOLD }));
-    const inputY = y + 5 + promptLines.length;
+    const blocks: FlowBlock[] = [...STAGE];
+    blocks[2] = { h: promptLines.length, gap: 1 };
+    // Round 2 adds its distance rail under the cue; the words below keep at least two rows.
+    if (round === 1) blocks.splice(5, 1, { h: 1, gap: 1 }, { h: 2, gap: 2 });
+    const ys = drillFlow(page, top, blocks);
+    const [totalsY, titleY, promptY, inputY, cueY] = ys;
+    c.center(x, w, totalsY, totals, { fg: p.muted });
+    c.center(x, w, titleY, title, { fg: p.body });
+    promptLines.forEach((text, i) => c.center(x, w, promptY + i, text, { fg: p.accent, attr: BOLD }));
+
     const offset = Math.max(0, this.field.cursor - (w - 6));
     c.fill(x, inputY, w, 1, ' ', { bg: p.surface2 });
     c.text(x + 1, inputY, offset ? '…' : '›', { fg: p.accent });
     c.text(x + 3, inputY, this.field.chars.slice(offset, offset + w - 4).join(''), { fg: p.ink });
     c.set(x + 3 + this.field.cursor - offset, inputY, this.field.chars[this.field.cursor] ?? ' ', { bg: p.accent, fg: p.onAccent });
+
     const roundEntries = s.entries.filter(entry => entry.round === round);
-    const lastInRound = roundEntries.at(-1);
-    const linked = round === 1 && lastInRound?.linked;
+    const last = roundEntries.at(-1);
+    const linked = round === 1 && last?.linked;
     const cue = s.phase === 'idle' ? `Type or press Space to start · 3 × ${s.roundMs / 1000} seconds`
       : s.phase === 'grace' ? `Finish this entry · Enter adds it to round ${round + 1}`
       : linked ? 'Close link — pick a word further in meaning'
-      : round === 1 && lastInRound?.recognized === false ? 'Counted · not in built-in dictionary (try common words)'
+      : round === 1 && last?.recognized === false ? 'Counted · not in built-in dictionary (try common words)'
       : round === 1 && roundEntries.length === 0 ? 'Start with any random word — no link to Round 1.'
       : round === 2 ? 'Any idea counts.' : 'Type a word or phrase, then press Enter.';
-    c.center(x, w, inputY + 1, cue, { fg: linked ? p.danger : p.body });
-    let col = x;
-    let row = inputY + 3;
-    if (round === 1) {
-      distanceBar(c, x, w, inputY + 2, lastInRound, roundEntries.length, getDivergenceTable() !== null, p);
-      row++;
+    c.center(x, w, cueY, cue, { fg: linked ? p.danger : p.body });
+    if (round === 1) distanceBar(c, x, w, ys[5], last, roundEntries.length, getDivergenceTable() !== null, p);
+
+    const seen = new Set<string>();
+    const duplicates = new Set<BabbleEntry>();
+    for (const entry of roundEntries) {
+      const norm = entry.text.trim().toLowerCase();
+      if (seen.has(norm)) duplicates.add(entry);
+      seen.add(norm);
     }
-    for (const entry of s.entries.slice(-12).reverse()) {
-      if (entry.round !== round) break;
-      const chip = '✓ ' + truncate(entry.text, w - 2);
-      if (col + [...chip].length > x + w) {
+    let col = x;
+    let row = ys.at(-1)!;
+    for (const entry of roundEntries.slice(-12).reverse()) {
+      const isDup = round === 0 && duplicates.has(entry);
+      const chip = (isDup ? '= ' : '✓ ') + truncate(entry.text, w - 2);
+      if (col + textWidth(chip) > x + w) {
         col = x;
         row++;
       }
-      if (row >= y + area.h) break;
-      col = c.text(col, row, chip, { fg: entry === last ? p.good : p.muted }) + 3;
+      if (row >= area.y + area.h) break;
+      col = c.text(col, row, chip, { fg: isDup ? p.dim : entry === last ? p.good : p.muted }) + 3;
     }
+  }
+
+  private drawResults(c: Canvas, area: Rect, top: number, totals: string): void {
+    const p = this.app.palette;
+    const s = this.state;
+    const { x, w } = area;
+    const jumps = s.entries.filter(entry => entry.round === 1).map(entry => entry.text);
+    const { score, scoredCount, farthestPair } = scoreDivergence(getDivergenceTable(), jumps);
+    const lines: string[] = [];
+    for (const idea of babbleRoundThreeText(s).split('\n').filter(Boolean)) {
+      const chars = [...idea];
+      for (let i = 0; i < chars.length; i += w - 2) lines.push((i ? '  ' : '· ') + chars.slice(i, i + w - 2).join(''));
+    }
+    // Four single rows above the list; it may take the rest once the gaps have tightened.
+    const rows = Math.max(1, Math.min(lines.length, area.h - 4 - 3));
+    this.maxScroll = Math.max(0, lines.length - rows);
+    this.scroll = Math.min(this.scroll, this.maxScroll);
+    const [totalsY, scoreY, titleY, promptY, listY] = drillFlow(area, top, [
+      { h: 1 }, { h: 1, gap: 2 }, { h: 1, gap: 3 }, { h: 1, gap: 1 }, { h: rows, gap: 2 },
+    ]);
+    c.center(x, w, totalsY, totals, { fg: p.muted });
+    if (score !== null) {
+      const label = `Semantic distance ${score}/100 · ${scoredCount} words`;
+      const pair = farthestPair ? ` · Farthest: ${farthestPair.a} ↔ ${farthestPair.b}` : '';
+      c.center(x, w, scoreY, textWidth(label + pair) <= w ? label + pair : label, { fg: p.good, attr: BOLD });
+    } else c.center(x, w, scoreY, 'Needs 3+ Round 2 words in the built-in 40k dictionary.', { fg: p.muted });
+    c.center(x, w, titleY, 'Round 3 · Open angles' + (this.maxScroll ? '   ↑ ↓ scroll' : ''), { fg: p.body });
+    c.center(x, w, promptY, s.prompts[2], { fg: p.accent, attr: BOLD });
+    lines.slice(this.scroll, this.scroll + rows).forEach((line, i) => c.text(x, listY + i, line, { fg: p.ink }));
+    if (!lines.length) c.center(x, w, listY, 'No entries this round', { fg: p.muted });
   }
 }

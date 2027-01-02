@@ -87,7 +87,7 @@ test('read-retell (Nº 05: SYNTHESIS): reads passage with pacer, peeks with Ctrl
   assert.ok(Math.abs((summary.metrics?.wpm ?? 0) - 150) <= 5);
 });
 
-test('read-retell: supports switching passages, auto-accelerate, and spoken distillation via Enter', () => {
+test('read-retell: supports switching passages, auto-accelerate, and spoken distillation via Ctrl+O', () => {
   const t = setup(ReadRetellDrill);
   const firstTitle = READ_RETELL_PASSAGES.find(({ title }) => t.flat().includes(title))!.title;
   t.press('n');
@@ -97,7 +97,9 @@ test('read-retell: supports switching passages, auto-accelerate, and spoken dist
   t.press(' ');
   while (!t.flat().includes('DISTILL')) t.wait(50);
   t.press(' ', 400);
-  t.press('\r', 300); // empty Enter: spoke it aloud
+  t.press('\r', 300); // empty Enter no longer completes accidentally
+  assert.equal(t.drill.finished(), false);
+  t.press('\x0f', 300); // explicit Ctrl+O: spoke it aloud
   assert.equal(t.drill.finished(), true);
   t.screen();
   t.press('\r', 1_000);

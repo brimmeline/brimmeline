@@ -10,6 +10,9 @@ import pkg from '../package.json' with { type: 'json' };
 import { Canvas, canvasToString } from './ansi.ts';
 import { App } from './app.ts';
 import { drawPlate, PlateSim, SETTLE_MS } from './braillePlate.ts';
+import {
+  buildCompactReceiptLines, drawStyledPlate, parsePlateStyle, type PlateStyle, renderLargePrint,
+} from './plateGlyphs.ts';
 import { createCustomArticle, parsePastedNewsletter, type ReadingArticle } from './core.ts';
 import { exportSessionsJson, loadLicense, loadPreferences, importSessionsJson, loadSessions, SESSIONS_STORAGE_KEY } from './core.ts';
 import { defaultDataDir, FileStorage } from './storage.ts';
@@ -21,62 +24,117 @@ import { DAYLIGHT, NIGHT } from './theme.ts';
 
 const VERSION: string = pkg.version;
 
-const HELP = `brimmeline ${VERSION} · a short warm-up for words, numbers and attention, in your terminal.
+const HELP = `  ⠀⣠⣖⠺⠗⣲⣄⠀   BRIMMELINE ${VERSION}
+  ⣸⡙⠑⢄⡠⠊⢋⣇   A short warm-up for words, numbers and attention.
+  ⢹⣡⡠⠊⠑⢄⣌⡏
+  ⠀⠙⠯⢴⡦⠽⠋⠀   brimmeline.com
 
-Usage
-  brimmeline                 open the launcher (needs an interactive terminal)
-  brimmeline --routine ID    start a routine directly (1-6 or id, e.g. wake-up)
-  brimmeline --exercise ID   start an exercise directly (1-9 or name, e.g. arithmetic)
-  brimmeline --zen           open straight into the interactive Chladni plate
-  brimmeline --read FILE     start Nº 09: DICTION with a text or Markdown file
-  brimmeline --read -        read UTF-8 text from stdin, then use /dev/tty for keys
-  brimmeline --rex-init      print the Rex Lua module (~/.config/rex/brimmeline.lua)
-  brimmeline --plate-demo    print a settled Braille Chladni plate and exit
-             [=0..4|scatter|n,m]   choose a preset, scatter, or a custom (n, m) mode
-  brimmeline --export        print all sessions as a v2 backup JSON (web-app compatible)
-  brimmeline --import FILE   merge a web-app backup JSON into local history
-  brimmeline --activate [KEY] activate Polar and sync (defaults to BRIMMELINE_LICENSE_KEY)
-  brimmeline --sync          merge sessions now, even with auto-sync off
-  brimmeline --sync-status   show local license, auto-sync and session count offline
-  brimmeline --deactivate    release this device and turn off sync
-  brimmeline --version       print the version
-  brimmeline --help          this help
+Practice
+  brimmeline                    open the launcher
+  brimmeline NAME               exercise number or name, or routine id (4, breath, wake-up)
+  brimmeline --routine ID       start a routine (1-6 or id, e.g. wake-up)
+  brimmeline --exercise ID      start an exercise (1-9 or name, e.g. arithmetic)
+  brimmeline --read FILE        practice Nº 09: DICTION with a text/Markdown file (- for stdin)
+
+Plate & keepsake
+  brimmeline --zen [SPEC]       open the interactive Chladni plate (0..4, scatter, or n,m)
+  brimmeline --plate [SPEC]     print an art-only settled plate and exit
+  brimmeline --last             print the keepsake stamp for your last session
+  brimmeline --plate-demo [S]   print a settled plate with timing & nodal diagnostics
+
+Data, sync & integration
+  brimmeline --export           print all sessions as web-app–compatible v2 JSON
+  brimmeline --import FILE      merge a web-app backup JSON into local history
+  brimmeline --activate [KEY]   activate Polar license & sync (or BRIMMELINE_LICENSE_KEY)
+  brimmeline --sync             merge sessions now · --sync-status · --deactivate
+  brimmeline --rex-init         print the Rex Lua module (~/.config/rex/brimmeline.lua)
 
 Options
-  --data-dir DIR             where sessions, preferences and license live
-                             (default: $BRIMMELINE_HOME, $XDG_CONFIG_HOME/brimmeline or ~/.config/brimmeline)
-  --light / --dark           start in Daylight or Night (T toggles at any time)
-  --kitty-plate              render the Chladni plate with Kitty graphics (auto in Rex/Kitty/Ghostty)
-  --no-kitty-plate           force Unicode Braille plate rendering
-  --no-color                 plate demo without ANSI colour (also NO_COLOR=1)
+  --style STYLE                 plate shader: dots (Beads ·•), retina (pixel), braille, sparse, ascii (G cycles)
+  --light / --dark              start in Daylight or Night (T toggles at any time)
+  --with-metrics                include reaction time & readiness in --last output
+  --kitty-plate / --no-kitty-plate   toggle Kitty Graphics plate rendering
+  --data-dir DIR                override data directory (default ~/.config/brimmeline)
+  --no-color                    disable ANSI colour (also NO_COLOR=1)
+  --help keys                   show all launcher, drill and Readline keyboard shortcuts
+  --version                     print the version`;
 
-Launcher keys
-  ←→ switch Exercises / Routines · ↑↓ select · Enter / Space start selection
-  1-9 start an exercise · 1-6 start a routine (in Routines)
-  A add to sequence · ⌫ remove last · R run sequence · ? show keys
-  B before/after reaction time · Y history · Z plate-only mode · [ ] plate mode · Shift+K kick
-  U sync & license (offline by default)
-  ? then C keyboard settings · V toggles Vim h/j/k/l (on by default)
-  T theme · Q / Esc / Ctrl+C quit
+const HELP_KEYS = `BRIMMELINE ${VERSION} · Keyboard shortcuts
 
-Readline navigation: Ctrl+P/N up/down · Ctrl+B/F left/right · Ctrl+A/E first/last
-Text editing: Ctrl+A/E start/end · Ctrl+B/F character · Alt+B/F word
-  Ctrl+U erase to start · Ctrl+K erase to end · Ctrl+W erase previous word
-  While editing text, Ctrl+F moves right.
+Launcher
+  ←→             switch Exercises / Routines
+  ↑↓ / j k       select item (Home / End jump to first / last)
+  Enter / Space  start selection · 1-9 exercise · 1-6 routine
+  A / ⌫          add to sequence / remove last (or delete saved)
+  R / S          run sequence / save sequence
+  B              toggle before/after reaction time
+  Y              session history · U sync & license
+  P              open plate controls menu (shader, presets, n/m, kick, scatter)
+  G              cycle plate shader (Beads ·• / Retina / Braille / Sparse / ASCII)
+  Z              plate-only Zen mode · [ ] mode · Shift+K kick · X scatter
+  ? then P       toggle automatic scrollback receipt on quit
+  ? then C       keyboard layout settings · V toggles Vim h/j/k/l
+  T              Night / Daylight theme · Q / Esc / Ctrl+C quit
 
-In a drill: Tab next · Ctrl+F I'm ready (skip the rest) · Enter continue when done · Esc Esc leave`;
+In a drill
+  Tab            next drill (saves effort so far)
+  Ctrl+F         finish run early (moves right while editing text)
+  Enter          continue once finished · Esc Esc leave without saving
+
+Readline navigation & text editing
+  Ctrl+P/N       up / down · Ctrl+B/F left / right · Ctrl+A/E start / end
+  Alt+B/F        previous / next word · Ctrl+U/K/W erase left / right / word`;
+
+const KNOWN_FLAGS = [
+  '--help', '--version', '--routine', '--exercise', '--read', '--zen', '--plate',
+  '--plate-demo', '--last', '--print-last', '--with-metrics', '--style', '--light',
+  '--dark', '--kitty-plate', '--no-kitty-plate', '--no-color', '--data-dir',
+  '--export', '--import', '--activate', '--sync', '--sync-status', '--deactivate',
+  '--rex-init', '--preview',
+] as const;
+
+function suggestFlag(bad: string): string | null {
+  let best: string | null = null;
+  let bestDist = 4;
+  for (const candidate of KNOWN_FLAGS) {
+    const a = bad;
+    const b = candidate;
+    const dp = Array.from({ length: a.length + 1 }, (_, i) => i);
+    for (let j = 1; j <= b.length; j++) {
+      let prev = dp[0];
+      dp[0] = j;
+      for (let i = 1; i <= a.length; i++) {
+        const cur = dp[i];
+        dp[i] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[i], dp[i - 1]);
+        prev = cur;
+      }
+    }
+    if (dp[a.length] < bestDist) {
+      bestDist = dp[a.length];
+      best = candidate;
+    }
+  }
+  return best;
+}
 
 interface Args {
   action?: '--activate' | '--sync' | '--sync-status' | '--deactivate';
   key?: string;
   help: boolean;
+  helpKeys: boolean;
   version: boolean;
+  preview: boolean;
+  printLast: boolean;
+  withMetrics: boolean;
+  plateArt: string | null;
+  plateStyle: PlateStyle | undefined;
   plateDemo: string | null;
   exportJson: boolean;
   readFile?: string;
   routine?: string;
   exercise?: string;
   zen: boolean;
+  zenSpec: string | null;
   rexInit: boolean;
   kittyPlate: boolean | undefined;
   importFile: string | null;
@@ -90,21 +148,53 @@ interface Args {
 
 export function parseArgs(argv: readonly string[]): Args {
   const args: Args = {
-    help: false, version: false, plateDemo: null, exportJson: false, zen: false, rexInit: false,
+    help: false, helpKeys: false, version: false, preview: false, printLast: false, withMetrics: false,
+    plateArt: null, plateStyle: undefined, plateDemo: null, exportJson: false, zen: false, zenSpec: null, rexInit: false,
     kittyPlate: undefined, importFile: null, dataDir: null, theme: undefined,
     color: !process.env.NO_COLOR, rexBlock: false, cols: 80, rows: 24,
   };
+  if (argv.length === 1 && !argv[0].startsWith('-')) {
+    try {
+      args.exercise = resolveExerciseArg(argv[0]);
+    } catch {
+      args.routine = resolveRoutineArg(argv[0]);
+    }
+    return args;
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const [flag, inline] = arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined];
     switch (flag) {
-      case '-h': case '--help': args.help = true; break;
+      case '-h': case '--help': {
+        args.help = true;
+        const next = argv[i + 1];
+        if (inline === 'keys' || next === 'keys') {
+          args.helpKeys = true;
+          if (next === 'keys') i++;
+        }
+        break;
+      }
       case '-v': case '--version': args.version = true; break;
       case '--plate-demo': {
         const next = argv[i + 1];
         args.plateDemo = inline ?? (next && !next.startsWith('-') ? (i++, next) : '0');
         break;
       }
+      case '--plate': {
+        const next = argv[i + 1];
+        args.plateArt = inline ?? (next && !next.startsWith('-') ? (i++, next) : '0');
+        break;
+      }
+      case '--style': {
+        const raw = inline ?? argv[++i];
+        const parsed = parsePlateStyle(raw);
+        if (!parsed) throw new Error(`--style expects dots, braille, sparse or ascii (got "${raw ?? ''}").`);
+        args.plateStyle = parsed;
+        break;
+      }
+      case '--preview': args.preview = true; break;
+      case '--last': case '--print-last': args.printLast = true; break;
+      case '--with-metrics': args.withMetrics = true; break;
       case '--activate': case '--sync': case '--sync-status': case '--deactivate':
         if (args.action) throw new Error('Choose one license or sync command.');
         args.action = flag;
@@ -131,7 +221,16 @@ export function parseArgs(argv: readonly string[]): Args {
         args.exercise = id;
         break;
       }
-      case '--zen': args.zen = true; break;
+      case '--zen': {
+        args.zen = true;
+        const next = argv[i + 1];
+        if (inline !== undefined) args.zenSpec = inline;
+        else if (next && !next.startsWith('-')) {
+          args.zenSpec = next;
+          i++;
+        }
+        break;
+      }
       case '--rex-init': args.rexInit = true; break;
       case '--kitty-plate': args.kittyPlate = true; break;
       case '--no-kitty-plate': args.kittyPlate = false; break;
@@ -144,14 +243,18 @@ export function parseArgs(argv: readonly string[]): Args {
       case '--rex-block': args.rexBlock = true; break;
       case '--cols': args.cols = Math.max(20, Number(inline ?? argv[++i]) || 80); break;
       case '--rows': args.rows = Math.max(8, Number(inline ?? argv[++i]) || 24); break;
-      default:
-        throw new Error(`Unknown option.\nRun brimmeline --help for usage.`);
+      default: {
+        const hint = suggestFlag(flag);
+        throw new Error(hint
+          ? `Unknown option "${flag}". Did you mean ${hint}?\nRun brimmeline --help for usage.`
+          : `Unknown option "${flag}".\nRun brimmeline --help for usage.`);
+      }
     }
   }
   return args;
 }
 
-function plateDemo(spec: string, color: boolean, theme: 'dark' | 'light'): string {
+function plateDemo(spec: string, color: boolean, theme: 'dark' | 'light', style?: PlateStyle, artOnly = false): string {
   const sim = new PlateSim({ seed: 0x5eed });
   const pair = /^(\d+)\s*,\s*(\d+)$/u.exec(spec);
   if (spec === 'scatter') sim.scatter();
@@ -165,7 +268,11 @@ function plateDemo(spec: string, color: boolean, theme: 'dark' | 'light'): strin
   const rows = 24;
   const palette = theme === 'light' ? DAYLIGHT : NIGHT;
   const canvas = new Canvas(cols, rows, palette.bg, palette.ink);
-  drawPlate(canvas, sim, 0, 0, cols, rows, palette);
+  if (style) drawStyledPlate(canvas, sim, 0, 0, cols, rows, palette, style);
+  else drawPlate(canvas, sim, 0, 0, cols, rows, palette);
+  if (artOnly) {
+    return `${canvasToString(canvas, color)}\n${sim.describeCompact()}`;
+  }
   const nodal = sim.mode.kind === 'scatter' ? 'n/a' : `${Math.round(sim.nodalFraction() * 100)}%`;
   const advanced = sim.advance(1000);
   return [
@@ -237,12 +344,21 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     process.exitCode = 2;
     return;
   }
-  if (args.help) return void process.stdout.write(HELP + '\n');
+  if (args.help) return void process.stdout.write((args.helpKeys ? HELP_KEYS : HELP) + '\n');
   if (args.version) return void process.stdout.write(VERSION + '\n');
   if (args.rexInit) return void process.stdout.write(REX_LUA_MODULE);
   if (args.plateDemo !== null) {
     try {
-      process.stdout.write(plateDemo(args.plateDemo, args.color && Boolean(process.stdout.isTTY), args.theme ?? 'dark') + '\n');
+      process.stdout.write(plateDemo(args.plateDemo, args.color && Boolean(process.stdout.isTTY), args.theme ?? 'dark', args.plateStyle, false) + '\n');
+    } catch (error) {
+      process.stderr.write(`${(error as Error).message}\n`);
+      process.exitCode = 2;
+    }
+    return;
+  }
+  if (args.plateArt !== null) {
+    try {
+      process.stdout.write(plateDemo(args.plateArt, args.color && Boolean(process.stdout.isTTY), args.theme ?? 'dark', args.plateStyle ?? 'dots', true) + '\n');
     } catch (error) {
       process.stderr.write(`${(error as Error).message}\n`);
       process.exitCode = 2;
@@ -251,6 +367,39 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }
 
   const storage = new FileStorage(args.dataDir ?? defaultDataDir());
+  if (args.printLast) {
+    const sessions = loadSessions(storage).sort((a, b) => Date.parse(b.completedAtIso) - Date.parse(a.completedAtIso));
+    const latest = sessions[0];
+    const fmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const input = latest
+      ? {
+          completedAtLabel: Number.isFinite(Date.parse(latest.completedAtIso)) ? fmt.format(new Date(latest.completedAtIso)) : latest.completedAtIso,
+          drillIds: latest.drillSummaries.filter((d) => !d.earlyExit).map((d) => d.drillId),
+          partialIds: latest.drillSummaries.filter((d) => d.earlyExit).map((d) => d.drillId),
+          totalSec: latest.drillSummaries.reduce((sum, d) => sum + d.durationSec, 0),
+          beforeMs: latest.probeBefore?.medianMs ?? null,
+          afterMs: latest.probeAfter?.medianMs ?? null,
+          readinessBefore: latest.readinessBefore,
+          readinessAfter: latest.readinessAfter,
+          includeMetrics: args.withMetrics,
+        }
+      : {
+          completedAtLabel: 'Sample session',
+          drillIds: ['velocity-rush', 'spatial-grid', 'babble-burst'] as const,
+          totalSec: 270,
+          beforeMs: 312,
+          afterMs: 291,
+          readinessBefore: 3,
+          readinessAfter: 4,
+          includeMetrics: args.withMetrics,
+        };
+    const palette = (args.theme ?? 'dark') === 'light' ? DAYLIGHT : NIGHT;
+    const out = args.plateStyle
+      ? renderLargePrint(input, palette, args.plateStyle, args.color && Boolean(process.stdout.isTTY))
+      : buildCompactReceiptLines(input).join('\n');
+    process.stdout.write(out + '\n');
+    return;
+  }
   if (args.rexBlock) {
     runRexWorker({ storage, version: VERSION, cols: args.cols, rows: args.rows, theme: args.theme });
     return;
@@ -299,22 +448,49 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }
 
   const kittyPlate = args.kittyPlate ?? supportsKittyGraphics();
-  const app = new App({ storage, version: VERSION, input, output: process.stdout, theme: args.theme, kittyPlate });
+  const app = new App({
+    storage,
+    version: VERSION,
+    input,
+    output: process.stdout,
+    theme: args.theme,
+    kittyPlate,
+    plateStyle: args.plateStyle,
+  });
   const bail = (code: number, error?: unknown) => {
     app.stop();
     if (error) process.stderr.write(`brimmeline: ${(error as Error)?.stack ?? String(error)}\n`);
     process.exit(code);
   };
+  if (process.platform !== 'win32') {
+    process.on('SIGTSTP', () => {
+      app.suspend();
+      // Keep the event loop alive until Node dispatches SIGCONT on the paused TTY.
+      const keepAlive = setInterval(() => {}, 60_000);
+      process.once('SIGCONT', () => clearInterval(keepAlive));
+      process.kill(process.pid, 'SIGSTOP');
+    });
+    process.on('SIGCONT', () => app.resume());
+  }
   process.on('SIGINT', () => bail(130));
   process.on('SIGTERM', () => bail(143));
   process.on('SIGHUP', () => bail(129));
   process.on('uncaughtException', (error) => bail(1, error));
   process.on('unhandledRejection', (error) => bail(1, error));
   process.on('exit', () => app.stop());
-  if (article) app.startRun(['reading'], article);
+  if (args.preview) app.openPreview();
+  else if (article) app.startRun(['reading'], article);
   else if (startRoutine) app.startRun(startRoutine);
   else if (startExercise) app.startRun([startExercise]);
-  else if (args.zen) app.openZen();
+  else if (args.zen) {
+    if (args.zenSpec) {
+      const pair = /^(\d+)\s*,\s*(\d+)$/u.exec(args.zenSpec);
+      if (args.zenSpec === 'scatter') app.plate.scatter();
+      else if (pair) app.plate.setPair(Number(pair[1]), Number(pair[2]));
+      else if (/^[0-4]$/u.test(args.zenSpec)) app.plate.setPreset(Number(args.zenSpec));
+    }
+    app.openZen();
+  }
   app.start();
 }
 

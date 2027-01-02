@@ -47,11 +47,10 @@ export class KeyboardSettings {
     }
   }
 
-  render(app: App, c: Canvas): void {
+  render(app: App, c: Canvas, x: number): void {
     const p = app.palette;
     const kb = resolveKeybindings(app.prefs);
     const active = detectKeyLayoutPreset(kb);
-    const x = Math.max(2, Math.floor((c.width - 56) / 2));
     c.text(x, 1, 'Keyboard settings', { fg: p.ink, attr: BOLD });
     c.text(x, 3, 'Layout', { fg: p.muted });
     KEY_LAYOUT_PRESETS.forEach(({ id, label }, i) => {

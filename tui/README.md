@@ -18,8 +18,9 @@ npm install -g brimmeline
 brew install brimmeline/tap/brimmeline
 ```
 
-Then run `brimmeline`. The launcher opens on **Exercises**. Use **←/→** to switch to **Routines**,
-or **?** to see all launcher keys without looking away from the list.
+Then run `brimmeline`. The launcher opens on **Exercises** with a live Chladni plate. Use **←/→** to
+switch to **Routines**, **P** to open the live Plate controls menu (shaders including `Beads ·•` and
+high-DPI `Retina`, presets, `n`/`m` modes, kick and scatter), or **?** for the full key reference.
 
 ## Requirements
 
@@ -53,10 +54,13 @@ To put `brimmeline` on your `PATH`, symlink the built file, e.g.
 | Command | What it does |
 | --- | --- |
 | `brimmeline --version` | Print the version |
-| `brimmeline --help` | Usage and keys |
+| `brimmeline --help` | Usage (`--help keys` for full keyboard reference) |
+| `brimmeline NAME` | Direct launch by exercise number/name or routine id (e.g. `brimmeline 4`, `brimmeline breath`, `brimmeline wake-up`) |
 | `brimmeline --routine ID` | Jump straight into a routine (`1`–`6` or `find-words`, `wake-up`, `settle-down`, `hold-thought`, `clear-the-fog`, `before-a-call`) |
 | `brimmeline --exercise ID` | Jump straight into an exercise (`1`–`9` or `arithmetic`, `association`, `rotation`, `breath`, `synthesis`, `fluency`, `rhetoric`, `vigilance`, `diction`) |
-| `brimmeline --zen` | Open straight into the interactive Chladni plate |
+| `brimmeline --zen [SPEC]` | Open straight into the interactive Chladni plate (`0..4`, `scatter`, or `n,m`) |
+| `brimmeline --plate [SPEC]` | Print a settled art-only Chladni plate and exit |
+| `brimmeline --last` | Print the compact scrollback receipt stamp for your last session |
 | `brimmeline --read FILE` | Read a UTF-8 text or Markdown file in `Nº 09: DICTION` |
 | `brimmeline --rex-init` | Print the self-contained [Rex](#rex) Lua module (`brimmeline.lua`) |
 | `brimmeline --plate-demo [=0..4 \| scatter \| n,m]` | Settle a plate off-screen, print it as Braille with stats, and exit (good CI smoke test; colour only on a TTY) |
@@ -66,9 +70,10 @@ To put `brimmeline` on your `PATH`, symlink the built file, e.g.
 | `brimmeline --sync` | Sync once, including when auto-sync is off |
 | `brimmeline --sync-status` | Read the masked license, auto-sync setting and local session count offline |
 | `brimmeline --deactivate` | Release the Polar device slot and disable sync |
+| `--style STYLE` | Plate shader: `dots` (`Beads ·•`), `retina` (pixel), `braille`, `sparse`, `ascii` (`G` cycles and saves) |
 | `--data-dir DIR` | Use another data directory |
 | `--light` / `--dark` | Start in Daylight or Night |
-| `--kitty-plate` / `--no-kitty-plate` | Force Kitty Graphics plate rendering or Unicode Braille fallback (auto-detected in Rex, Kitty, Ghostty, WezTerm) |
+| `--kitty-plate` / `--no-kitty-plate` | Enable or disable Kitty Graphics (`Retina`) plate support (auto-detected in Rex, Kitty, Ghostty, WezTerm) |
 | `--no-color` / `NO_COLOR=1` | Plain plate demo output |
 
 ## Rex

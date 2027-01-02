@@ -6,8 +6,8 @@ import {
   TUMBLE_DIFFICULTIES, type DrillSummary,
 } from '../core.ts';
 import { bindingIndex, isChar, navigationKey, type Key } from '../input.ts';
-import { clock, type Hint, type Rect } from '../ui.ts';
-import { DrillScreen } from './drillBase.ts';
+import { clock, type Hint, phiCard, phiOffset, type Rect } from '../ui.ts';
+import { DrillScreen, drillTop, stageRoom } from './drillBase.ts';
 
 const tiers = Object.values(TUMBLE_DIFFICULTIES);
 
@@ -32,6 +32,10 @@ export class SpatialGridDrill extends DrillScreen {
 
   frameDelay(): number | null {
     return this.state.phase === 'active' ? 32 : null;
+  }
+
+  protected progressFraction(): number | undefined {
+    return this.state.phase === 'idle' ? undefined : Math.min(1, this.state.elapsedMs / SPATIAL_TOTAL_MS);
   }
 
   status(): string {
@@ -196,10 +200,7 @@ export class SpatialGridDrill extends DrillScreen {
     }
   }
 
-  private boardCellSize(area: Rect, n: number, feedback: boolean): [number, number] {
-    const reserved = 2 + (feedback ? 3 : 2); // 2 header + blank/flip margin + footer
-    const availH = area.h - reserved;
-    const availW = area.w - 4;
+  private boardCellSize(n: number, availH: number, availW: number): [number, number] {
     if (n * 4 + 1 <= availH && n * 8 + 1 <= availW) return [7, 3];
     if (n * 3 + 1 <= availH && n * 6 + 1 <= availW) return [5, 2];
     return [5, 1];
@@ -209,25 +210,26 @@ export class SpatialGridDrill extends DrillScreen {
     const p = this.app.palette;
     const s = this.state;
     const { x, w } = area;
+    const heading = { fg: p.accent, attr: BOLD };
     if (s.phase === 'idle') {
-      const y = area.y + Math.max(0, Math.floor((area.h - 10) / 2));
-      c.center(x, w, y + 1, 'ROTATION', { fg: p.accent, attr: BOLD });
       const levels = tiers.map(({ id, label, gridSize: n }, i) => {
         const name = `${i + 1} ${label} ${n}×${n}`;
-        return id === s.difficulty ? `[${name}]` : ` ${name} `;
+        return id === s.difficulty ? `[${name}]` : name;
       });
-      c.center(x, w, y + 3, levels.join('  '), { fg: p.ink, attr: BOLD });
-      c.center(x, w, y + 5, 'Picture the whole grid rotated or flipped around its center (+).', { fg: p.body });
-      c.center(x, w, y + 6, 'Press Space to hide the shape, then mark where it lands.', { fg: p.body });
-      c.center(x, w, y + 7, 'Each correct turn continues from memory.', { fg: p.body });
-      c.center(x, w, y + 9, 'Space to start', { fg: p.accent });
-      return;
+      return phiCard(c, area, [
+        { text: 'Nº 03: ROTATION', style: heading },
+        { text: levels.join('   '), style: { fg: p.ink, attr: BOLD }, gap: 2 },
+        { text: 'Picture the whole grid rotated or flipped around its center (+).', style: { fg: p.body }, gap: 2 },
+        { text: 'Press Space to hide the shape, then mark where it lands.', style: { fg: p.body } },
+        { text: 'Each correct turn continues from memory.', style: { fg: p.body } },
+        { text: 'Space to start', style: heading, gap: 3 },
+      ], drillTop(c, 11));
     }
     if (this.finished()) {
-      const y = area.y + Math.max(0, Math.floor((area.h - 4) / 2));
-      c.center(x, w, y, 'Rotation complete', { fg: p.accent, attr: BOLD });
-      c.center(x, w, y + 2, this.summary().metricLabel, { fg: p.ink });
-      return;
+      return phiCard(c, area, [
+        { text: 'Nº 03: ROTATION complete', style: heading },
+        { text: this.summary().metricLabel, style: { fg: p.ink, attr: BOLD }, gap: 2 },
+      ], drillTop(c, 11));
     }
 
     const feedback = s.stage === 'feedback';
@@ -239,19 +241,24 @@ export class SpatialGridDrill extends DrillScreen {
       : s.stage === 'stamp' ? `Select where it lands · ${s.entered.length}/${s.targetShape.length} (last submits)`
       : s.blindChain ? `Correct · ${s.blindChain} in a row` : 'Not quite · New shape next';
 
-    const [cellW, cellH] = this.boardCellSize(area, s.gridSize, feedback);
+    // Sized for the tallest stage (feedback adds a legend), so the board keeps its place and scale throughout.
+    const room = Math.min(area.h, stageRoom(c));
+    const text = c.height < 24 ? 3 : 4; // Command, cue and footer rows around the board.
+    const [cellW, cellH] = this.boardCellSize(s.gridSize, room - text, w - 4);
     const gridH = s.gridSize * (cellH + 1) + 1;
-    const extraPad = area.h >= gridH + 6 ? 1 : 0;
-    const footerLines = feedback && area.h >= gridH + 4 ? 2 : 1;
-    const totalH = 2 + extraPad + gridH + extraPad + footerLines;
-    const y = area.y + Math.max(0, Math.floor((area.h - totalH) / 2));
+    const spare = Math.max(0, room - text - gridH);
+    const padTop = Math.min(1, spare);
+    const padBottom = Math.min(1, spare - padTop);
+    const totalH = text + gridH + padTop + padBottom;
+    // A 5×5 board on a 20-row terminal needs the blank row beneath the header rule.
+    const y = totalH > room ? area.y - 1 : area.y + phiOffset(room, totalH);
 
     c.center(x, w, y, TUMBLE_COMMANDS[s.transform] + blind, { fg: p.accent, attr: BOLD });
     c.center(x, w, y + 1, cue, { fg: feedback ? s.blindChain ? p.good : p.danger : p.body });
-    const gridTop = y + 2 + extraPad;
+    const gridTop = y + 2 + padTop;
     this.drawBoard(c, area, gridTop, cellW, cellH);
 
-    const footY = gridTop + gridH + extraPad;
+    const footY = gridTop + gridH + padBottom;
     if (feedback && footY + 1 < area.y + area.h) {
       c.center(x, w, footY, '■ hit   □ missed   × extra', { fg: p.body });
       c.center(x, w, footY + 1, `${TUMBLE_DIFFICULTIES[s.difficulty].label} · Clean ${s.cleanTurns}/${s.records.length} · Peak blind chain ${s.peakBlindChain}`, { fg: p.muted });

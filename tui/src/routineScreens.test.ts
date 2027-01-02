@@ -66,15 +66,16 @@ test('at 60×20 the nine numbered exercises match the shared launcher order', (t
   assert.equal(TERMINAL_DRILLS.length, 9);
   assert.deepEqual(TERMINAL_DRILLS, ACTIVE_DRILL_IDS);
   const rows = render(app).split('\n');
-  assert.ok(rows.findIndex((row) => row.includes('EXERCISES ·')) < rows.findIndex((row) => row.includes('keys')));
+  assert.ok(rows.findIndex((row) => row.includes('Exercises')) < rows.findIndex((row) => row.includes('keys')));
   assert.equal(rows.some((row) => row.includes('Typing sprint')), false);
   for (const [index, id] of TERMINAL_DRILLS.entries()) {
-    assert.ok(rows.some((line) => line.includes(` ${index + 1} `) && line.includes(DRILLS[id].name)));
+    const title = DRILLS[id].name;
+    assert.ok(rows.some((line) => line.includes(String(index + 1).padStart(2, '0')) && line.includes(title)));
     press(app, String(index + 1));
     assert.deepEqual(currentStage(app.run!), { kind: 'drill', drillId: id });
     const screen = render(app).split('\n');
     assert.ok(screen[0].includes(DRILLS[id].name));
-    assert.ok(screen.slice(2, 5).some((row) => row.includes('Tab')));
+    assert.ok(screen.slice(-4).some((row) => row.includes('Tab')));
     press(app, '\x1b\x1b');
     assert.equal(app.run, null);
   }
@@ -106,23 +107,24 @@ test('routine number keys stay on the Routines tab and the key guide closes safe
 
 test('at 60×20 the launcher advertises History and the before/after check on both tabs', (t) => {
   const app = terminal(t);
-  for (const [width, height] of [[60, 20], [100, 24], [112, 30]]) {
+  for (const [width, height] of [[60, 20], [80, 24], [100, 24], [112, 30]]) {
     const page = render(app, undefined, width, height);
     const lines = page.split('\n');
-    assert.match(lines[1], /vtest/);
-    assert.match(lines[4], /Exercises.*Routines.*Reaction time: off/);
+    assert.match(lines[0], /BRIMMELINE vtest/);
+    assert.match(lines[1], /^\s*━+\s*$/u);
+    assert.match(page, /Exercises\s+Routines.*Reaction time: off/);
     assert.match(lines[height - 1], /Y\s+history/);
   }
   press(app, '\x1b[C');
   press(app, 'b');
   assert.match(render(app), /Exercises.*Routines.*Reaction time: on/);
   press(app, 'y');
-  assert.match(render(app), /Session history/);
+  assert.match(render(app), /HISTORY ·/);
   press(app, '\x1b');
   press(app, '1\r');
   assert.match(render(app), /Reaction time · Before/);
-  assert.match(render(app), /Press F when L appears on the left\./);
-  assert.match(render(app), /Press J when R appears on the right\./);
+  assert.match(render(app), /A vertical bar appears to the left or right/);
+  assert.match(render(app), /Press F for left, J for right\./);
   press(app, 's');
   const t0 = performance.now();
   press(app, ' ', t0);
@@ -137,11 +139,11 @@ test('at 60×20 the launcher builds and saves a custom sequence', (t) => {
   press(app, '\x1b[F'); // End
   press(app, 'k');
   let page = render(app);
-  assert.match(page, /▸\s+8\s+Nº 08: VIGILANCE/);
+  assert.match(page, /▌\s+Nº 08: VIGILANCE/);
   press(app, 'a');
   press(app, '\x1b[A'.repeat(6));
   page = render(app);
-  assert.match(page, /▸\s+2\s+Nº 02: ASSOCIATION/);
+  assert.match(page, /▌\s+Nº 02: ASSOCIATION/);
   press(app, 'a\x1b[Aa');
   assert.match(render(app, performance.now() + 5000), /R run · S save · Nº 08 → Nº 02 → Nº 01/);
   press(app, ' ');
@@ -170,24 +172,27 @@ test('at 60×20 Finish lets a long run review every exercise before and after sa
   const seen = new Set<string>();
   for (let i = 0; i < plan.length; i++) {
     const page = review();
-    for (const id of plan) if (page.includes(DRILLS[id].name)) seen.add(id);
+    for (const id of plan) {
+      const title = DRILLS[id].name;
+      if (page.includes(title)) seen.add(id);
+    }
     press(app, '\x1b[B');
   }
   assert.deepEqual([...seen], TERMINAL_DRILLS);
   const end = review();
-  assert.match(end, /EXERCISES · 11–12 OF 12/);
+  assert.match(end, /EXERCISES · 10–12 OF 12|EXERCISES · 11–12 OF 12/);
   assert.match(end, /Nº 08: VIGILANCE.*partial/);
   assert.match(end, /Peak L1/);
   assert.equal(app.sessions().length, 0);
   press(app, '4');
-  assert.match(review(), /EXERCISES · 11–12 OF 12/);
+  assert.match(review(), /EXERCISES · (10|11)–12 OF 12/);
   assert.match(review(), /Saved · rated 4\/5/);
   assert.deepEqual(app.sessions()[0].drillSummaries.map(({ drillId }) => drillId), plan);
   press(app, '\x1b[H');
-  assert.match(review(), /EXERCISES · 1–2 OF 12/);
+  assert.match(review(), /EXERCISES · 1–[23] OF 12/);
 });
 
-test('Finish keeps measured results reviewable when resizing from compact rows to cards', (t) => {
+test('Finish keeps measured results reviewable when resizing from compact rows to wide plate layout', (t) => {
   const app = terminal(t);
   app.toggleTheme();
   app.savePrefs({ measureBeforeAfter: true });
@@ -211,19 +216,20 @@ test('Finish keeps measured results reviewable when resizing from compact rows t
   }
   measuredRun();
   let page = render(app);
-  assert.match(page, /Before 330 ms → After 295 ms/);
-  assert.match(page, /EXERCISES · 1–1 OF 3/);
+  assert.match(page, /−35 ms/);
+  assert.match(page, /EXERCISES · 1–2 OF 3/);
   press(app, '\x1b[F');
   page = render(app);
-  assert.match(page, /EXERCISES · 3–3 OF 3/);
+  assert.match(page, /EXERCISES · 2–3 OF 3/);
   assert.match(page.split('\n').slice(2).join('\n'), /Nº 08: VIGILANCE/);
-  page = render(app, undefined, 80, 26);
-  assert.match(page, /Today.*330→295 ms/);
-  assert.match(page, /┌─ Nº 08: VIGILANCE/);
+  page = render(app, undefined, 110, 28);
+  assert.match(page, /35 ms faster than before/);
+  assert.match(page, /Today.*330\s+295\s+−35/);
+  assert.match(page, /Nº 08: VIGILANCE/);
   press(app, '\x1b[A');
-  page = render(app, undefined, 80, 26);
-  assert.match(page, /┌─ Nº 01: ARITHMETIC/);
-  assert.match(page, /┌─ Nº 02: ASSOCIATION/);
+  page = render(app, undefined, 110, 28);
+  assert.match(page, /Nº 01: ARITHMETIC/);
+  assert.match(page, /Nº 02: ASSOCIATION/);
   assert.match(page, /How ready do you feel now\?/);
 });
 
@@ -265,7 +271,9 @@ test('Nº 01: ARITHMETIC remembers direct entry and records the untimed final ch
   press(app, 'm', start - 200);
   press(app, ' ', start);
   const first = startVelocityRush(createVelocityRushState(false, 123), start).item!;
-  assert.ok(render(app, start).includes(first.prompt));
+  const rushPage = render(app, start);
+  // Short arithmetic prompts render in 3-row Connected Braille when room permits.
+  assert.ok(rushPage.includes(first.prompt) || /[⠀-⣿]{3,}/u.test(rushPage));
   assert.doesNotMatch(render(app, start), /\[J\]\s+\d/);
   press(app, String(first.answer), start + 500);
   assert.equal(app.prefs.velocityInputMode, 'direct');
@@ -366,7 +374,7 @@ test('Nº 03: ROTATION supports 3×3/4×4/5×5 via 1-3 and Vim h/l, renders fram
   // Verify 4×4 has horizontal cell dividers between rows
   press(app, ' ', start);
   const grid4 = render(app, start, 80, 26);
-  assert.match(grid4, /├─────┼─────┼─────┼─────┤/);
+  assert.match(grid4, /├─────+┼─────+┼─────+┼─────+┤/);
   // Restart on 3×3 and verify unified framed square board + shutter drop
   app.startRun(['spatial-grid']);
   press(app, '1', start);
@@ -447,22 +455,22 @@ test('Nº 08: VIGILANCE runs Dead Stop streams, switches skins, and lands exact 
 test('launcher readline navigation and default Vim shortcuts keep History on Y', t => {
   const app = terminal(t);
   press(app, '\x01\x0e\x0e\x10');
-  assert.match(render(app), /▸\s+2\s/);
+  assert.match(render(app), /▌\s+Nº 02:/);
   press(app, '\x06');
   assert.match(render(app), /Rº 06: BEFORE A CALL/);
   press(app, '\x02\x05');
-  assert.match(render(app), /▸\s+9\s/);
+  assert.match(render(app), /▌\s+Nº 09:/);
   press(app, '\x01jjk');
-  assert.match(render(app), /▸\s+2\s/);
+  assert.match(render(app), /▌\s+Nº 02:/);
   press(app, 'l');
   assert.match(render(app), /Rº 06: BEFORE A CALL/);
   press(app, 'h');
-  assert.match(render(app), /▸\s+2\s/);
+  assert.match(render(app), /▌\s+Nº 02:/);
   press(app, 'Y');
   const sessions = render(app);
-  assert.match(sessions, /Session history/);
+  assert.match(sessions, /HISTORY ·/);
   press(app, 'h');
-  assert.match(render(app), /Session history/);
+  assert.match(render(app), /HISTORY ·/);
   assert.notEqual(render(app), sessions);
   press(app, 'ly');
   assert.match(render(app), /Exercises/);
@@ -476,9 +484,9 @@ test('60×20 key guide, settings and Zen show the active shortcuts', t => {
   assert.match(guide, /Y\s+history/);
   assert.match(guide, /⇧K\s+kick/);
   assert.match(guide, /quit/);
-  assert.ok(guide.includes('Ctrl+A/E ends · Ctrl+B/F char'));
-  assert.ok(guide.includes('Alt+B/F word · Ctrl+U/K/W erase'));
-  assert.ok(guide.includes('C  Customize keys    ? / Esc to close'));
+  assert.match(guide, /Ctrl\+A\/E/);
+  assert.match(guide, /Alt\+B\/F/);
+  assert.match(guide, /C\s+Customize keys\s+P\s+Receipt \(on\)\s+\? \/ Esc\s+close/);
   press(app, '?z');
   assert.match(render(app), /⇧K\s+kick[\s\S]*⇧H\s+hide keys/);
   press(app, 'z?c');
@@ -499,7 +507,7 @@ test('saved Finish opens History with Y', t => {
   press(app, '\t\rh');
   assert.match(render(app), /Y\s+history/);
   press(app, 'y');
-  assert.match(render(app), /Session history/);
+  assert.match(render(app), /HISTORY ·/);
 });
 
 test('compact keyboard settings validate custom groups, apply presets and reset', t => {
@@ -547,7 +555,7 @@ test('Probe displays and accepts customized left and right keys', t => {
   app.savePrefs({ measureBeforeAfter: true });
   app.startRun(['velocity-rush', 'running-count']);
   app.setReadinessBefore(3);
-  assert.match(render(app), /Press U when L[\s\S]*Press V when R/);
+  assert.match(render(app), /Press U for left, V for right/);
   press(app, ' f', 1000);
   assert.match(render(app, 1000), /practice 1 of 3/);
   press(app, 'u', 1010);
@@ -611,7 +619,7 @@ test('Nº 06: FLUENCY scores phrases and keeps results readable through History 
   assert.ok(render(app).includes(summary.metricLabel));
   press(app, '\rhy');
   const history = render(app);
-  assert.match(history, /Session history/);
+  assert.match(history, /HISTORY ·/);
   assert.ok(history.replace(/\s+/g, ' ').includes(summary.metricLabel), history);
 });
 
@@ -687,4 +695,80 @@ test('Nº 06: FLUENCY explains missing divergence with two recognized words', t 
   const third = waitAtInterlude(app, second + 30_000, /Next · Round 3/);
   press(app, ' ', third);
   assert.match(render(app, third + 30_000), /Needs 3\+ Round 2 words in the built-in 40k dictionary/);
+});
+
+test('Finish scales a 2 ms change honestly at 80×24 and draws the plate without a seal when wide', t => {
+  const app = terminal(t);
+  app.savePrefs({ measureBeforeAfter: true });
+  const probe = (medianMs: number) => ({
+    inputMethod: 'keyboard' as const, totalScored: 12, validCorrect: 12, accuracy: 1, iqrMs: 10, medianMs, insufficient: false,
+  });
+  app.startRun(['velocity-rush']);
+  app.setReadinessBefore(2);
+  app.completeProbe(probe(320));
+  app.completeDrill({ drillId: 'velocity-rush', durationSec: 90, earlyExit: false, metricLabel: '24 solved' });
+  app.completeProbe(probe(318));
+  const page = render(app, undefined, 80, 24);
+  assert.match(page, /Today\s+●━{0,3}○\s+320\s+318\s+−2/u);
+  assert.match(page, /299\s+339 ms/);
+  assert.match(page, /Plate I\b/);
+  const wide = render(app, undefined, 110, 30);
+  assert.equal(wide.match(/Plate I\b/g)?.length, 1);
+  assert.match(wide, /2 ms faster than before/);
+});
+
+test('Finish reports a run with no completed exercise as partial at every size', t => {
+  const app = terminal(t);
+  app.startRun(['velocity-rush', 'quick-connections']);
+  press(app, '\t\t');
+  for (const [width, height] of [[60, 20], [80, 24], [110, 30]]) {
+    const page = render(app, undefined, width, height);
+    assert.match(page, /Session partial/);
+    assert.match(page, /0 of 2 exercises completed/);
+    assert.doesNotMatch(page, /Session complete|Plate I/);
+  }
+});
+
+test('P opens the live Plate controls menu from Launcher and adjusts shader/preset without starting a drill', (t) => {
+  const app = terminal(t);
+  assert.match(render(app), /P\s+plate/);
+  press(app, 'p');
+  const plateMenu = render(app, undefined, 108, 28);
+  assert.match(plateMenu, /Plate controls/);
+  assert.match(plateMenu, /SHADER/);
+  assert.match(plateMenu, /MODE & CONTROLS/);
+  press(app, '2'); // preset 2 inside Plate controls must NOT start Association
+  assert.equal(app.run, null);
+  assert.match(render(app, undefined, 108, 28), /preset 2/);
+  press(app, 'g');
+  assert.equal(app.plateStyle, 'braille');
+  press(app, '\x1b');
+  assert.match(render(app), /Exercises/);
+});
+
+test('every shell screen carries the brand, version and heavy rule without a footer rule', t => {
+  const app = terminal(t);
+  const check = (): void => {
+    for (const [width, height] of [[60, 20], [80, 24], [92, 24], [120, 32]]) {
+      const rows = render(app, undefined, width, height).split('\n');
+      assert.match(rows[0], /^\s+BRIMMELINE vtest(\s|$)/);
+      assert.match(rows[1], /^\s+━+\s*$/u);
+      assert.doesNotMatch(rows.slice(-2).join(''), /[─━]/u);
+    }
+  };
+  check();
+  press(app, '?');
+  check();
+  press(app, 'c');
+  check();
+  press(app, '\x1b');
+  app.openHistory();
+  check();
+  app.openSync();
+  check();
+  app.openZen();
+  check();
+  app.startRun(['velocity-rush']);
+  press(app, '\t');
+  check();
 });

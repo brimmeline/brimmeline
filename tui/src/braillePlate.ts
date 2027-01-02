@@ -385,6 +385,12 @@ export class PlateSim {
     const sub = String(n).replace(/\d/gu, (d) => '₀₁₂₃₄₅₆₇₈₉'[Number(d)]);
     return `J${sub}(kr)·cos ${n}θ · n=${n} m=${m}${preset !== null ? ` · preset ${preset}` : ' · custom'}`;
   }
+
+  /** Quiet instrument caption for launcher/finish, e.g. "MODE (2, 1)". */
+  describeCompact(): string {
+    if (this.mode.kind === 'scatter') return 'SCATTER';
+    return `MODE (${this.mode.n}, ${this.mode.m})`;
+  }
 }
 
 /* -------------------------------- Drawing -------------------------------- */
@@ -452,7 +458,7 @@ export function projectPlate(g: PlateGeometry, u: number, v: number, elevation =
 }
 
 /** Inverse of projectPlate on a plane, in camera-aligned plate coordinates. */
-function cameraPoint(g: PlateGeometry, px: number, py: number, elevation = 0): [number, number] {
+export function cameraPoint(g: PlateGeometry, px: number, py: number, elevation = 0): [number, number] {
   const sy = (g.cy - py) / g.scaleY;
   const base = 1 - elevation * COS_PHI / FOCAL_LENGTH;
   const y = (sy * base - elevation * SIN_PHI) / (COS_PHI - sy * TILT);
@@ -479,7 +485,7 @@ function traceRim(bitmap: BrailleBitmap, g: PlateGeometry, radius: number, eleva
   }
 }
 
-interface PlateSurface {
+export interface PlateSurface {
   geometry: PlateGeometry;
   rim: BrailleBitmap;
   lip: BrailleBitmap;
@@ -487,21 +493,24 @@ interface PlateSurface {
   marks: Uint8Array;
   /** Count the cell's sub-dots on the face (low four bits) and edge (high four). */
   coverage: Uint8Array;
+  /** Number of cells whose face coverage > 0 (used to normalize density across viewports). */
+  faceCells: number;
 }
 
-// Static while the sand moves. One entry handles the active viewport without
-// retaining old rasters as a live TTY resize sends a stream of new sizes.
-let surface: PlateSurface | undefined;
-let lastAspect = DEFAULT_CELL_ASPECT;
+// Small bounded cache so multi-plate previews and resizes don't thrash surface geometry.
+const surfaceCache = new Map<string, PlateSurface>();
 
-function plateSurface(cols: number, rows: number, cellAspect: number): PlateSurface {
-  if (surface?.geometry.cols === cols && surface.geometry.rows === rows && lastAspect === cellAspect) return surface;
+export function getPlateSurface(cols: number, rows: number, cellAspect = DEFAULT_CELL_ASPECT): PlateSurface {
+  const key = `${cols}x${rows}@${cellAspect}`;
+  const cached = surfaceCache.get(key);
+  if (cached) return cached;
   const geometry = plateGeometry(cols, rows, cellAspect);
   const rim = new BrailleBitmap(cols, rows);
   const lip = new BrailleBitmap(cols, rows);
   const shades = new Uint8Array(cols * rows);
   const marks = new Uint8Array(cols * rows);
   const coverage = new Uint8Array(cols * rows);
+  let faceCells = 0;
   if (geometry.scaleX > 0) {
     traceRim(rim, geometry, PLATE_FACE_RADIUS);
     traceRim(lip, geometry, 1, PLATE_DEPTH);
@@ -525,6 +534,7 @@ function plateSurface(cols: number, rows: number, cellAspect: number): PlateSurf
             } else if (distance < edge[py]) edgeDots++;
           }
         }
+        if (faceDots) faceCells++;
         if (faceDots || rim.bits[cell] || lip.bits[cell]) {
           const [x, y] = cameraPoint(geometry, col * 2 + 1, row * 4 + 2);
           const radius = Math.hypot(x, y) / PLATE_FACE_RADIUS;
@@ -537,8 +547,13 @@ function plateSurface(cols: number, rows: number, cellAspect: number): PlateSurf
       }
     }
   }
-  lastAspect = cellAspect;
-  return surface = { geometry, rim, lip, shades, marks, coverage };
+  const built: PlateSurface = { geometry, rim, lip, shades, marks, coverage, faceCells };
+  if (surfaceCache.size >= 8) {
+    const oldest = surfaceCache.keys().next().value;
+    if (oldest !== undefined) surfaceCache.delete(oldest);
+  }
+  surfaceCache.set(key, built);
+  return built;
 }
 
 export interface PlateRaster {
@@ -548,7 +563,7 @@ export interface PlateRaster {
   lip: BrailleBitmap;
 }
 
-function rasterizeGrains(sim: PlateSim, geometry: PlateGeometry): BrailleBitmap {
+export function rasterizeGrains(sim: PlateSim, geometry: PlateGeometry): BrailleBitmap {
   const grains = new BrailleBitmap(geometry.cols, geometry.rows);
   // Both scatter and the settled nodal figure use the same physical face.
   if (geometry.scaleX > 0) {
@@ -561,7 +576,7 @@ function rasterizeGrains(sim: PlateSim, geometry: PlateGeometry): BrailleBitmap 
 }
 
 export function rasterizePlate(sim: PlateSim, cols: number, rows: number, cellAspect = DEFAULT_CELL_ASPECT): PlateRaster {
-  const { geometry, rim, lip } = plateSurface(cols, rows, cellAspect);
+  const { geometry, rim, lip } = getPlateSurface(cols, rows, cellAspect);
   return { geometry, rim, lip, grains: rasterizeGrains(sim, geometry) };
 }
 
@@ -606,8 +621,18 @@ function grainInk(background: number, palette: Palette, bits: number): number {
   return mix(background, palette.grain, 0.76 - 0.034 * (DOT_COUNT[bits] - 1));
 }
 
-export function drawPlate(canvas: Canvas, sim: PlateSim, x: number, y: number, cols: number, rows: number, palette: Palette, cellAspect = DEFAULT_CELL_ASPECT): PlateGeometry {
-  const { geometry, rim, lip, shades, marks, coverage } = plateSurface(cols, rows, cellAspect);
+export function drawPlate(
+  canvas: Canvas,
+  sim: PlateSim,
+  x: number,
+  y: number,
+  cols: number,
+  rows: number,
+  palette: Palette,
+  cellAspect = DEFAULT_CELL_ASPECT,
+  showToolMarks = true,
+): PlateGeometry {
+  const { geometry, rim, lip, shades, marks, coverage } = getPlateSurface(cols, rows, cellAspect);
   const grains = rasterizeGrains(sim, geometry);
   const night = palette.name === 'dark';
   const low = mix(palette.steelLo, night ? palette.bg : palette.rim, 0.12);
@@ -635,7 +660,7 @@ export function drawPlate(canvas: Canvas, sim: PlateSim, x: number, y: number, c
       const bits = sandBits | rimBits | lip.bits[cell];
       canvas.attr[i] = 0;
       if (!bits) {
-        const mark = marks[cell];
+        const mark = showToolMarks ? marks[cell] : 0;
         canvas.chars[i] = MARKS[mark];
         if (mark) canvas.fg[i] = mix(canvas.bg[i], palette.rim, mark > 2 ? 0.22 + 0.34 * light : 0.23);
         continue;

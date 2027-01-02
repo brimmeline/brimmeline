@@ -31,6 +31,14 @@ describe('Kitty graphics Chladni plate', () => {
     // Repeating an identical settled frame emits zero bytes.
     assert.equal(renderer.frame(sim, rect, NIGHT), '');
 
+    // Moving and settled frames use the exact same pixel dimensions (no blurry-to-sharp snap).
+    const moving = new PlateSim({ count: 1_200, seed: 42 });
+    moving.setPreset(1);
+    moving.advance(16);
+    const moveFrame = renderer.frame(moving, rect, NIGHT, true);
+    const dims = (seq: string) => seq.match(/s=\d+,v=\d+/)?.[0];
+    assert.equal(dims(moveFrame), dims(nightFrame), 'moving and settled Retina frames must match resolution');
+
     // Switching theme repaints cleanly.
     const dayFrame = renderer.frame(sim, rect, DAYLIGHT);
     assert.ok(dayFrame.length > 100);

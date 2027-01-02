@@ -1,12 +1,18 @@
 import { BOLD, type Canvas, wrap } from '../ansi.ts';
 import type { App } from '../app.ts';
 import {
-  acknowledgeIgnition, createIgnitionState, ignitionMeanDriftMs, ignitionPrepCount, ignitionTotalMs,
+  acknowledgeIgnition, createIgnitionState, ignitionCarryDriftMs, ignitionCarrySilent, ignitionMeanDriftMs, ignitionPrepCount, ignitionTotalMs,
   resolveKeybindings, setIgnitionMode, summarizeIgnition, tapIgnition, tickIgnition, toggleIgnition, viewIgnition, type DrillSummary,
 } from '../core.ts';
 import { isChar, navigationKey, type Key } from '../input.ts';
-import { clock, type Hint, type Rect } from '../ui.ts';
-import { DrillScreen } from './drillBase.ts';
+import { BRAILLE_TEXT_HEIGHT, brailleTextWidth, drawBrailleText, drawBreathBanks } from '../plateGlyphs.ts';
+import { clock, type FlowBlock, type Hint, phiCard, type Rect } from '../ui.ts';
+import { drillFlow, DrillScreen, stageTop } from './drillBase.ts';
+
+/** Caption, cue, instruction, breath banks or countdown, timing note. */
+const STAGE: readonly FlowBlock[] = [
+  { h: 1 }, { h: 1, gap: 2 }, { h: 2, gap: 1 }, { h: BRAILLE_TEXT_HEIGHT, gap: 3 }, { h: 1, gap: 1 },
+];
 
 export class IgnitionDrill extends DrillScreen {
   readonly drillId = 'ignition' as const;
@@ -29,9 +35,20 @@ export class IgnitionDrill extends DrillScreen {
     this.lastTick = now;
   }
 
-  frameDelay(): number | null { return this.state.running ? 50 : null; }
+  frameDelay(): number | null { return this.state.running ? 16 : null; }
+
+  onBlur(): void {
+    if (this.state.running) this.state = toggleIgnition(this.state);
+  }
+
+  protected progressFraction(): number | undefined {
+    const s = this.state;
+    if (!s.acknowledged || ignitionCarrySilent(s)) return undefined;
+    return s.elapsedMs / ignitionTotalMs(false, s.mode);
+  }
 
   status(): string {
+    if (ignitionCarrySilent(this.state)) return '';
     return this.state.acknowledged ? clock(ignitionTotalMs(false, this.state.mode) - this.state.elapsedMs) : '';
   }
 
@@ -75,41 +92,42 @@ export class IgnitionDrill extends DrillScreen {
     const s = this.state;
     const width = Math.min(area.w, 56);
     const x = area.x + Math.floor((area.w - width) / 2);
-    const y = area.y + Math.max(1, Math.floor((area.h - 10) / 2));
-    const heading = (row: number, text: string) => c.center(x, width, row, text, { fg: p.ink, attr: BOLD });
-    const copy = (row: number, text: string) => {
-      wrap(text, width).forEach((line, i) => c.center(x, width, row + i, line, { fg: p.body }));
-    };
+    const page = { ...area, x, w: width };
+    const top = stageTop(c, STAGE);
+    const strong = { fg: p.ink, attr: BOLD };
+    const action = { fg: p.accent, attr: BOLD };
 
     if (!s.acknowledged) {
-      const topY = area.y + Math.max(0, Math.floor((area.h - 11) / 2));
-      heading(topY, 'BREATH');
-      const modes = s.mode === 'energize' ? '[1 Energize]   2 Settle ' : ' 1 Energize   [2 Settle]';
-      c.center(x, width, topY + 2, modes, { fg: p.accent, attr: BOLD });
       const desc = s.mode === 'settle'
         ? 'Six slow sighs: breathe in twice, then exhale slowly. Sit upright. Never hold your breath. Stop if lightheaded.'
         : 'Two sets of brisk nasal inhales, then three 5 s palm presses. Sit upright. Never hold your breath. Stop if lightheaded. Skip brisk breaths if pregnant, epileptic, or managing a cardiovascular condition.';
-      const lines = wrap(desc, width);
-      lines.forEach((line, i) => c.center(x, width, topY + 4 + i, line, { fg: p.body }));
-      c.center(x, width, Math.min(area.y + area.h - 1, topY + 5 + lines.length), 'Space to begin seated', { fg: p.accent });
-      return;
+      return phiCard(c, page, [
+        { text: 'Nº 04: BREATH', style: action },
+        { text: s.mode === 'energize' ? '[1 Energize]   2 Settle' : '1 Energize   [2 Settle]', style: strong, gap: 2 },
+        { text: desc, style: { fg: p.body }, gap: 2 },
+        { text: 'Space to begin seated', style: action, gap: 3 },
+      ], top);
     }
     if (s.finished) {
-      heading(y + 2, s.mode === 'settle' ? 'Quiet and steady.' : 'Sit tall. Eyes up.');
-      c.center(x, width, y + 4, this.summary().metricLabel, { fg: p.body });
-      return;
+      return phiCard(c, page, [
+        { text: s.mode === 'settle' ? 'Quiet and steady.' : 'Sit tall. Eyes up.', style: strong },
+        { text: this.summary().metricLabel, style: { fg: p.body }, gap: 2 },
+      ], top);
     }
     if (!s.running) {
-      heading(y + 2, 'Paused');
-      copy(y + 4, 'Breathe normally.');
-      return;
+      return phiCard(c, page, [
+        { text: 'Paused', style: strong },
+        { text: 'Breathe normally.', style: { fg: p.body }, gap: 2 },
+      ], top);
     }
 
     const view = viewIgnition(s);
     const brisk = view.phase === 'set-1' || view.phase === 'set-2';
     const settling = view.phase === 'settle';
-    const caption = brisk ? `Set ${view.phase === 'set-1' ? 1 : 2} · Breath ${view.index + 1}/${view.count}${!view.guided ? ' · carry' : ''}`
-      : settling ? `Sigh ${view.index + 1}/${view.count}${!view.guided ? ' · carry' : ''}`
+    const set = view.phase === 'set-1' ? 'Set 1' : 'Set 2';
+    const caption = ignitionCarrySilent(s, view) ? `${settling ? 'Settle' : set} · carry`
+      : brisk ? `${set} · Breath ${view.index + 1}/${view.count}`
+      : settling ? `Sigh ${view.index + 1}/${view.count}`
       : view.phase === 'press' ? `Press ${view.index + 1}/${view.count}`
       : view.phase === 'prep' ? 'Prepare to press' : 'Reset breath';
     const [cue, instruction] = !view.guided
@@ -124,18 +142,29 @@ export class IgnitionDrill extends DrillScreen {
           'let-go': ['Release hands', 'Soften your hands. Keep breathing normally.'],
         }[view.stage];
 
-    c.center(x, width, y, caption, { fg: p.muted });
-    heading(y + 2, cue);
-    copy(y + 4, instruction);
-    if (view.stage === 'prepare') return;
+    const [captionY, cueY, copyY, visualY, noteY] = drillFlow(page, top, STAGE);
+    c.center(x, width, captionY, caption, { fg: p.muted });
+    c.center(x, width, cueY, cue, strong);
+    wrap(instruction, width).forEach((row, i) => c.center(x, width, copyY + i, row, { fg: p.body }));
+    if (view.stage === 'prepare') {
+      const countText = String(ignitionPrepCount(view));
+      drawBrailleText(c, x + Math.floor((width - brailleTextWidth(countText)) / 2), visualY, countText, p.accent);
+      return;
+    }
 
-    const meterWidth = 30;
-    const start = x + Math.floor((width - meterWidth) / 2);
-    c.hline(start, y + 7, meterWidth, { fg: p.line });
-    if (view.guided) c.hline(start, y + 7, Math.round(meterWidth * view.level), { fg: p.accent });
+    const cx = x + Math.floor(width / 2);
+    const visualState = { level: view.level, stage: view.stage, stageProgress: view.stageProgress, guided: view.guided };
+    // Smooth 60 fps sub-cell mirrored sand banks (vanish completely during carry).
+    drawBreathBanks(c, cx, visualY + 1, visualState, p, Math.min(46, width - 4));
+    if (!view.guided) return;
+    const carry = ignitionCarryDriftMs(s);
     const drift = ignitionMeanDriftMs(s);
-    if (view.guided && s.taps > 0 && drift !== null) {
-      c.center(x, width, y + 9, `Average timing gap: ${drift} ms`, { fg: p.muted });
+    if (carry !== null) {
+      const comparison = carry === 0 ? 'Carry: on beat'
+        : `Carry drift: ${(Math.abs(carry) / 1000).toFixed(2)}s ${carry < 0 ? 'early' : 'late'}`;
+      c.center(x, width, noteY, comparison, { fg: p.muted });
+    } else if (s.taps > 0 && drift !== null) {
+      c.center(x, width, noteY, `Average timing gap: ${drift} ms`, { fg: p.muted });
     }
   }
 }
